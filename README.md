@@ -28,6 +28,9 @@ Open the folder in Godot 4.6 and press F5, or use the web build (see below).
 | IJKL | J / L | I | K | O or U |
 | Gamepad | stick or d-pad | A | down | X or B |
 
+Every puff has its own look and voice. The music gains an extra layer at
+match point, and a match ends on a podium.
+
 Throwing only works while you carry seeds from a crate (the dots above your
 puff); without them the game tells you so. Esc pauses. Touch screens get
 on-screen buttons.

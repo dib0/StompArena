@@ -195,6 +195,7 @@ uniform float wave = -1.0;      // 0..1 while a shockwave runs
 uniform vec2 orb = vec2(0.5, 0.3);          // where the sun or moon is
 uniform vec3 ray_color = vec3(0.0);
 uniform float bright = 1.0;                 // lower in arenas with a light sky
+uniform float heat = 0.0;                   // match point: the edges glow
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 
@@ -229,6 +230,7 @@ void fragment() {
 	col += ray_color * shafts * 0.085 * bright;
 	col = mix(col, col * col * (3.0 - 2.0 * col), 0.25);
 	col *= 1.0 - r2 * 0.62;
+	col += vec3(1.0, 0.3, 0.12) * heat * r2 * (0.55 + 0.3 * sin(TIME * 5.0)) * 0.55;
 	col += punch * 0.05;
 	col += (hash(uv * 700.0 + TIME) - 0.5) * 0.018;
 	COLOR = vec4(col, 1.0);

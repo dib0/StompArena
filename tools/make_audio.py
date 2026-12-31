@@ -295,6 +295,24 @@ def effects():
         put(buf, i * 0.045, filt(supersaw(0.2, hz(note(n)), 3, 0.02), lo=5000) * decay(0.2, 12)[:, None], 0.2, False)
     write_fx("streak", reverb(buf, 1.0, 0.3)[: int(1.2 * SR)], 0.6)
 
+    # alarm: match point
+    buf = np.zeros((int(0.9 * SR), 2))
+    for i, n in enumerate(("E5", "B5", "E5", "B5")):
+        put(buf, i * 0.16, filt(supersaw(0.14, hz(note(n)), 5, 0.02), lo=4500) * adsr(0.14, 0.005, 0.04)[:, None], 0.4, False)
+    write_fx("alarm", reverb(buf, 0.8, 0.25)[: int(1.2 * SR)], 0.55)
+
+    # roll: drums that build up to the results
+    buf = np.zeros((int(1.9 * SR), 2))
+    for i in range(22):
+        at = 1.0 * (i / 22.0) ** 0.8
+        put(buf, at, stereo(clap(), np.sin(i) * 0.4), 0.15 + 0.5 * i / 22.0, False)
+    put(buf, 1.02, filt(rng.normal(0, 1, (int(0.85 * SR), 2)), hi=3500) * decay(0.85, 5)[:, None], 0.3, False)
+    put(buf, 1.02, kick(), 0.9, False)
+    write_fx("roll", reverb(buf, 1.0, 0.2)[: int(2.2 * SR)], 0.7)
+
+    # tink: a power-up comes to rest
+    write_fx("tink", bell(0.25, hz(note("C7")), 2.76, 0.7, 14), 0.3)
+
     # land: soft feet on the floor
     d = 0.09
     write_fx("land", np.sin(sweep(d, 130, 70)) * decay(d, 35) + filt(noise(d), lo=900, hi=200) * decay(d, 60) * 0.6, 0.35)
@@ -622,11 +640,62 @@ def menu():
     return master(wet + beat_l * 0.8 + sub, 0.8)
 
 
+# ---------------------------------------------------------------- ambience
+
+def wind(dur, lo, hi, cycles, depth=0.6):
+    """Filtered noise that swells `cycles` times; loops without a seam because
+    the filter works on the whole buffer as a circle."""
+    n = int(dur * SR)
+    x = filt(rng.normal(0, 1, (n, 2)), lo=lo, hi=hi)
+    x /= np.max(np.abs(x))
+    lfo = 1.0 - depth * (0.5 + 0.5 * np.sin(2 * np.pi * cycles * np.arange(n) / n + rng.random() * 6))
+    return x * lfo[:, None]
+
+
+def air(name):
+    """Ten seconds of the place itself, to sit quietly under the music."""
+    dur = 10.0
+    n = int(dur * SR)
+    buf = np.zeros((n, 2))
+    if name == "moss":          # a night wood: a breeze and crickets
+        buf += wind(dur, 900, 200, 2) * 0.35
+        for side, f, every in ((-0.6, 4300.0, 1.0), (0.5, 4800.0, 1.25)):
+            for k in range(int(dur / every)):
+                d = 0.28
+                chirp = np.sin(2 * np.pi * f * tt(d)) * (0.5 + 0.5 * np.sin(2 * np.pi * 32 * tt(d))) * adsr(d, 0.02, 0.05)
+                put(buf, k * every + 0.2, stereo(chirp, side), 0.09)
+    elif name == "frost":       # wind over ice, with a thin whistle in it
+        buf += wind(dur, 1400, 350, 3, 0.8) * 0.55
+        buf += wind(dur, 1100, 850, 2, 0.95) * 0.25
+    elif name == "ember":       # the ground rumbles and spits
+        buf += wind(dur, 130, 30, 4, 0.5) * 0.9
+        for k in range(40):
+            d = 0.03
+            put(buf, rng.uniform(0, dur), stereo(filt(noise(d), hi=1800) * decay(d, 120), rng.uniform(-1, 1)),
+                rng.uniform(0.05, 0.25))
+    elif name == "cloud":       # high, open air and far-off chimes
+        buf += wind(dur, 2600, 600, 2, 0.5) * 0.3
+        for k, nn in enumerate(("E6", "A6", "C#7", "B6", "E7")):
+            put(buf, k * 2.0 + 0.7, reverb(stereo(bell(1.2, hz(note(nn)), 2.76, 0.8, 4), np.sin(k) * 0.7), 2.0, 0.5), 0.07)
+    elif name == "ruin":        # dry wind and a low drone
+        buf += wind(dur, 700, 150, 2, 0.7) * 0.5
+        t = np.arange(n) / SR
+        buf += stereo(np.sin(2 * np.pi * 73.4 * t) * (0.6 + 0.4 * np.sin(2 * np.pi * 0.2 * t))) * 0.12
+    else:                       # rain on the city and the hum of it
+        buf += wind(dur, 12000, 3200, 1, 0.15) * 0.3
+        t = np.arange(n) / SR
+        buf += stereo(np.sin(2 * np.pi * 100 * t) + 0.4 * np.sin(2 * np.pi * 200 * t)) * 0.04
+        buf += wind(dur, 500, 120, 3, 0.9) * 0.25
+    return buf / np.max(np.abs(buf)) * 0.7
+
+
 if __name__ == "__main__":
     for old in os.listdir(OUT) if os.path.isdir(OUT) else []:
         os.remove(os.path.join(OUT, old))
     effects()
     voices()
+    for name in TRACKS:
+        write_music(name + "_air", air(name), "2")
     for name in TRACKS:
         base, extra = battle(name)
         write_music(name, base)

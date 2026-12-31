@@ -74,6 +74,11 @@ var _call := ""          # a call-out across the screen, like DOUBLE STOMP
 var _call_t := 0.0
 var _call_col := Color.WHITE
 var _wave := -1.0
+var _close := false       # the match is about to be decided
+var _heat := 0.0
+var _rolled := false
+var _bg: Node2D
+var _pod: Node2D
 var _wave_at := Vector2(0.5, 0.5)
 var _panel_box: StyleBoxFlat
 
@@ -119,6 +124,9 @@ func _ready() -> void:
 							_tufts.append(Vector3(tx * T + 2.0 + h % 17, ty * T, 4.0 + h % 4))
 
 	add_child(Fx.sky(th))
+	_bg = Node2D.new()
+	_bg.draw.connect(_draw_bg.bind(_bg))
+	add_child(_bg)
 	_world = Node2D.new()
 	add_child(_world)
 	_tl = _layer(_draw_tiles)
@@ -131,6 +139,9 @@ func _ready() -> void:
 	_hud = Node2D.new()
 	_hud.draw.connect(_draw_hud.bind(_hud))
 	hl.add_child(_hud)
+	_pod = Node2D.new()
+	_pod.draw.connect(_draw_podium.bind(_pod))
+	hl.add_child(_pod)
 	var pl := CanvasLayer.new()
 	pl.layer = 5
 	add_child(pl)
@@ -272,6 +283,8 @@ func _process(dt: float) -> void:
 		_wave += dt * 2.4
 		if _wave > 1.0:
 			_wave = -1.0
+	_heat = move_toward(_heat, 1.0 if _close and not over else 0.0, dt * 1.5)
+	_post.material.set_shader_parameter("heat", _heat)
 	_post.material.set_shader_parameter("punch", _punch)
 	_post.material.set_shader_parameter("wave", _wave)
 	_post.material.set_shader_parameter("wave_at", _wave_at)
@@ -291,6 +304,8 @@ func _process(dt: float) -> void:
 	_fx.queue_redraw()
 	_lit.queue_redraw()
 	_hud.queue_redraw()
+	_bg.queue_redraw()
+	_pod.queue_redraw()
 
 
 ## One simulation step. Also called directly by the self-test.
@@ -298,6 +313,9 @@ func sim(dt: float) -> void:
 	tick_n += 1
 	if over:
 		over_t += dt
+		if over_t > 0.5 and not _rolled:
+			_rolled = true
+			Sfx.play("roll", 1.0, -4.0)
 		if over_t > 1.4 and _overlay.get_child_count() == 0:
 			_show_results()
 	for p: Puff in active():
@@ -391,6 +409,7 @@ func sim(dt: float) -> void:
 					it.vy = 0.0
 					it.vx = 0.0
 					it.rest = true
+					Sfx.play("tink", 1.0, -10.0, it.x)
 		elif solid(floori(it.x / T), floori((ny - 8.0) / T)):
 			it.vy = 0.0
 			ny = it.y
@@ -994,6 +1013,12 @@ func apply(e: Array) -> void:
 			if mode == 3:
 				close = float(e[3]) <= 15.0
 			Sfx.tension(close and not over)
+			if close and not _close and not over:
+				Sfx.play("alarm", 1.0, -5.0)
+				_call = ["LAST LIVES", "MATCH POINT", "MATCH POINT", "FINAL SECONDS"][mode]
+				_call_t = 1.8
+				_call_col = Color("ffd166")
+			_close = close
 			if not auth:
 				time_left = float(e[3])
 		"end":
@@ -1068,21 +1093,139 @@ func _button(box: Container, txt: String, cb: Callable) -> Button:
 	return b
 
 
+## The podium is drawn by _draw_podium; this only adds the button under it.
 func _show_results() -> void:
 	paused = false
-	var title := "Draw!"
-	if winner >= 0 and players[winner] != null:
-		title = "%s wins!" % players[winner].label
-	var box := _panel(title)
+	for c in _overlay.get_children():
+		c.free()
+	var holder := VBoxContainer.new()
+	holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	holder.alignment = BoxContainer.ALIGNMENT_END
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_overlay.add_child(holder)
+	var box := VBoxContainer.new()
+	box.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	holder.add_child(box)
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(0, 14)
+	holder.add_child(gap)
+	_results_buttons(box)
+
+
+func _ranking() -> Array:
 	var order := active()
 	order.sort_custom(func(a: Puff, b: Puff) -> bool: return _rank(a) > _rank(b))
-	for p: Puff in order:
-		var l := Label.new()
-		l.text = "%s   %s" % [p.label, _stat(p)]
-		l.add_theme_color_override("font_color", p.color.lightened(0.2))
-		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		box.add_child(l)
-	_results_buttons(box)
+	return order
+
+
+## The end of a match: everyone on a podium, the winner hopping on top.
+func _draw_podium(n: Node2D) -> void:
+	if not over or over_t < 1.2:
+		return
+	var t := over_t - 1.2
+	var k := smoothstep(0.0, 0.5, t)
+	n.draw_rect(Rect2(0, 0, W, H), Color(0.02, 0.03, 0.09, 0.66 * k))
+	var order := _ranking()
+	var won: bool = winner >= 0 and players[winner] != null
+	var cx := W * 0.5 - (46.0 if order.size() == 4 else 0.0)
+	var base := 246.0
+	var xs := [0.0, -92.0, 92.0, 184.0]
+	var hs := [58.0, 40.0, 28.0, 18.0]
+	var title := "Draw!"
+	var tcol := Color.WHITE
+	if won:
+		title = "%s wins!" % players[winner].label
+		tcol = players[winner].color.lightened(0.45)
+		var mid := Vector2(cx, base - 96.0)      # rays turn behind the winner
+		for i in 12:
+			var a := i * TAU / 12.0 + t * 0.35
+			n.draw_colored_polygon(PackedVector2Array([mid, mid + Vector2(cos(a), sin(a)) * 300.0,
+				mid + Vector2(cos(a + 0.14), sin(a + 0.14)) * 300.0]), Color(tcol, 0.09 * k))
+	var drop := (1.0 - smoothstep(0.0, 0.35, t)) * -60.0
+	Art.text(n, Vector2(0, 66.0 + drop + sin(t * 3.0) * 2.0), title, 28, Color(tcol, k), HORIZONTAL_ALIGNMENT_CENTER, W)
+	for i in order.size():
+		var p: Puff = order[i]
+		var first := i == 0 and won
+		var rise := smoothstep(0.0, 0.45, t - 0.15 * (order.size() - 1 - i))     # the winner comes up last
+		var x: float = cx + xs[i]
+		var hgt: float = (hs[i] if won else 30.0) * rise
+		var r := Rect2(x - 38.0, base - hgt, 76.0, hgt + 2.0)
+		Art.gradient(n, r, Color(p.color.darkened(0.2), rise), Color(p.color.darkened(0.7), rise))
+		n.draw_rect(Rect2(r.position, Vector2(76.0, 3.0)), Color(p.color.lightened(0.4), rise))
+		if won and hgt > 16.0:
+			Art.text(n, Vector2(x - 38.0, base - hgt + 16.0), str(i + 1), 12, Color(1, 1, 1, 0.8 * rise),
+				HORIZONTAL_ALIGNMENT_CENTER, 76.0)
+		var hop := absf(sin(t * 7.0)) * 14.0 if first else 0.0
+		var mood := 1 if first else (2 if won and i == order.size() - 1 and order.size() > 2 else 0)
+		Art.puff(n, Vector2(x, base - hgt - hop), p.color, 1 if x <= cx else -1, 0.0, -260.0 if hop > 2.0 else 0.0,
+			hop <= 2.0, false, false, rise, 2.3, 0.0, fmod(t + i * 0.7, 3.0) < 0.12, Vector2.ZERO, p.slot, mood)
+		Art.text(n, Vector2(x - 50.0, base + 16.0), p.label, 10, Color(p.color.lightened(0.35), rise),
+			HORIZONTAL_ALIGNMENT_CENTER, 100.0)
+		Art.text(n, Vector2(x - 50.0, base + 28.0), _stat(p), 8, Color(1, 1, 1, 0.7 * rise),
+			HORIZONTAL_ALIGNMENT_CENTER, 100.0)
+
+
+func _bird(n: Node2D, at: Vector2, size: float, flap: float, col: Color) -> void:
+	n.draw_polyline(PackedVector2Array([at + Vector2(-size, -flap * size * 0.7), at, at + Vector2(size, -flap * size * 0.7)]),
+		col, 1.3, true)
+
+
+## Life in the distance: every arena has something going on behind the fight.
+func _draw_bg(n: Node2D) -> void:
+	var dark := Color(th.sky_a.darkened(0.35), 0.6)
+	var glow: Color = th.glow
+	match int(th.style):
+		0:      # forest: moths flutter by, and eyes blink in the dark
+			for i in 5:
+				var x := fposmod(clock * (14.0 + i * 5.0) + i * 173.0, W + 60.0) - 30.0
+				var y := 60.0 + i * 37.0 + sin(clock * 1.7 + i) * 14.0
+				_bird(n, Vector2(x, y), 4.0, sin(clock * 16.0 + i), dark)
+			for i in 4:
+				var open := fmod(clock * 0.23 + i * 0.61, 2.0)
+				if open < 0.9 and fmod(open, 0.45) > 0.04:
+					var e := Vector2(70.0 + i * 163.0, 150.0 + (i * 71) % 90)
+					n.draw_circle(e, 1.6, Color(glow, 0.8))
+					n.draw_circle(e + Vector2(6, 0), 1.6, Color(glow, 0.8))
+		1:      # ice: shooting stars
+			for i in 3:
+				var f := fmod(clock * 0.31 + i * 0.37, 1.0) * 7.0
+				if f < 1.0:
+					var a := Vector2(120.0 + i * 190.0 + f * 150.0, 20.0 + i * 22.0 + f * 60.0)
+					n.draw_line(a, a - Vector2(46.0, 18.0) * (1.0 - f * 0.5), Color(1, 1, 1, 0.7 * (1.0 - f)), 1.4, true)
+					n.draw_circle(a, 1.6, Color(1, 1, 1, 1.0 - f))
+		2:      # volcano: glowing rocks are thrown up far away
+			for i in 4:
+				var f := fmod(clock * (0.27 + i * 0.04) + i * 0.29, 1.0)
+				var x0 := 110.0 + i * 140.0
+				var at := Vector2(x0 + (f - 0.5) * (60.0 if i % 2 == 0 else -60.0), 300.0 - sin(f * PI) * (120.0 + i * 20.0))
+				n.draw_circle(at, 2.4, Color(1.0, 0.6, 0.2, 0.85), true, -1.0, true)
+				n.draw_circle(at, 5.0, Color(1.0, 0.4, 0.1, 0.2), true, -1.0, true)
+		3:      # clouds: a flock passes, a balloon drifts
+			var fx := fposmod(clock * 22.0, W + 240.0) - 120.0
+			for i in 7:
+				var o := Vector2(-absf(i - 3.0) * 11.0 + fx, 96.0 + (i - 3.0) * 7.0 + sin(clock + i) * 2.0)
+				_bird(n, o, 4.5, sin(clock * 7.0 + i * 0.6), dark)
+			var bx := W + 40.0 - fposmod(clock * 6.0, W + 80.0)
+			var b := Vector2(bx, 190.0 + sin(clock * 0.5) * 8.0)
+			n.draw_circle(b, 10.0, Color(th.deco, 0.75), true, -1.0, true)
+			n.draw_colored_polygon(PackedVector2Array([b + Vector2(-8, 6), b + Vector2(8, 6), b + Vector2(2.5, 16), b + Vector2(-2.5, 16)]),
+				Color(th.deco, 0.75))
+			n.draw_rect(Rect2(b + Vector2(-2.5, 18), Vector2(5, 4)), dark)
+			n.draw_arc(b, 10.0, -1.2, 1.2, 8, Color(1, 1, 1, 0.35), 1.5, true)
+		4:      # ruins: birds wheel around the sun
+			var sun := Vector2(th.orb.x * W, th.orb.y * H)
+			for i in 5:
+				var a := clock * (0.35 + i * 0.05) + i * 1.3
+				_bird(n, sun + Vector2(cos(a) * (60.0 + i * 16.0), sin(a) * (22.0 + i * 6.0) - 30.0), 4.0 + i % 2,
+					sin(clock * 5.0 + i), dark)
+		5:      # city: traffic in the sky
+			for i in 7:
+				var dir := 1.0 if i % 2 == 0 else -1.0
+				var x := fposmod(clock * (60.0 + i * 23.0) * dir + i * 97.0, W + 120.0) - 60.0
+				var y := 70.0 + i * 24.0
+				var c: Color = glow if i % 3 == 0 else th.top
+				n.draw_line(Vector2(x, y), Vector2(x - dir * (26.0 + i * 3.0), y), Color(c, 0.3), 1.5)
+				n.draw_circle(Vector2(x, y), 1.6, Color(c.lightened(0.5), 0.95))
 
 
 func _results_buttons(box: VBoxContainer) -> void:
@@ -1205,6 +1348,10 @@ func _draw_fx(n: Node2D) -> void:
 			if p.ground:
 				n.draw_set_transform(at, 0.0, Vector2(1.0, 0.3))
 				n.draw_circle(Vector2.ZERO, 8.0, Color(0, 0, 0.05, 0.3), true, -1.0, true)
+				n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			if p.ground:      # a soft shadow keeps it on the floor
+				n.draw_set_transform(at, 0.0, Vector2(1.0 + p.squash * 0.3, 0.3))
+				n.draw_circle(Vector2.ZERO, 8.5, Color(0, 0, 0, 0.3 * a), true, -1.0, true)
 				n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 			Art.puff(n, at, p.color, p.facing, p.walk, p.vy, p.ground, p.hat, p.feather, a, 1.0, p.squash,
 				p.blink < 0.0, look, p.slot, mood, p.facing * (TAU - p.spin) if p.spin > 0.0 else 0.0)

@@ -70,7 +70,7 @@ func _demo() -> void:
 		if arg.begins_with("--arena="):
 			a = arg.trim_prefix("--arena=")
 	start_match({"arena": (int(a) if a.is_valid_int() else randi()) % Arenas.LIST.size(), "mode": 1,
-		"goal": 20, "skill": Cfg.difficulty, "slots": slots})
+		"goal": _demo_goal(), "skill": Cfg.difficulty, "slots": slots})
 
 
 func start_match(cfg: Dictionary, online := false) -> void:
@@ -252,3 +252,11 @@ func _skilltest() -> void:
 			g.free()
 		print("SKILL %s %d  vs  %s %d" % [Cfg.DIFFICULTIES[pair[0]], total[0], Cfg.DIFFICULTIES[pair[1]], total[1]])
 	get_tree().quit()
+
+
+## `--goal=N` shortens a demo match, to get to the results quickly.
+func _demo_goal() -> int:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--goal="):
+			return maxi(1, int(arg.trim_prefix("--goal=")))
+	return 20
