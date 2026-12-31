@@ -278,6 +278,27 @@ def effects():
         put(buf, 0.5, filt(supersaw(1.2, hz(note(n)), 5, 0.015), lo=4200) * adsr(1.2, 0.02, 0.9)[:, None], 0.25, False)
     write_fx("win", reverb(buf, 1.6, 0.3)[: int(2.6 * SR)], 0.75)
 
+    # countdown tick and the "go" that follows it
+    write_fx("count", reverb(stereo(bell(0.3, hz(note("A5")), 2.0, 1.0, 12) + np.sin(sweep(0.3, 440, 440)) * decay(0.3, 16) * 0.5),
+                             0.6, 0.2)[: int(0.5 * SR)], 0.5)
+    buf = np.zeros((int(1.4 * SR), 2))
+    for n in ("A4", "C#5", "E5", "A5"):
+        put(buf, 0.0, filt(supersaw(0.8, hz(note(n)), 5, 0.02), lo=6000) * decay(0.8, 4)[:, None], 0.3, False)
+    put(buf, 0.0, stereo(filt(noise(0.5), hi=3000) * decay(0.5, 9)), 0.25, False)
+    put(buf, 0.0, kick(), 0.8, False)
+    write_fx("go", reverb(buf, 1.2, 0.3)[: int(1.6 * SR)], 0.75)
+
+    # streak: a quick run up, for double and triple stomps
+    buf = np.zeros((int(1.0 * SR), 2))
+    for i, n in enumerate(("E5", "G#5", "B5", "E6", "G#6")):
+        put(buf, i * 0.045, stereo(bell(0.4, hz(note(n)), 2.0, 2.2, 8), -0.6 + i * 0.3), 0.4, False)
+        put(buf, i * 0.045, filt(supersaw(0.2, hz(note(n)), 3, 0.02), lo=5000) * decay(0.2, 12)[:, None], 0.2, False)
+    write_fx("streak", reverb(buf, 1.0, 0.3)[: int(1.2 * SR)], 0.6)
+
+    # land: soft feet on the floor
+    d = 0.09
+    write_fx("land", np.sin(sweep(d, 130, 70)) * decay(d, 35) + filt(noise(d), lo=900, hi=200) * decay(d, 60) * 0.6, 0.35)
+
 
 # ---------------------------------------------------------------- music
 
@@ -314,22 +335,78 @@ def fold(buf, length):
     return out
 
 
-def battle():
-    bpm = 126.0
-    beat = 60.0 / bpm
+MINOR = [0, 2, 3, 5, 7, 8, 10]
+MAJOR = [0, 2, 4, 5, 7, 9, 11]
+
+# One battle track per arena theme. chords: (semitones above the root, quality).
+TRACKS = {
+    "moss": dict(bpm=116, root=38, scale=MINOR, lead="marimba", drums="break", cutoff=1700, seed=11,
+                 chords=[(0, "min"), (8, "maj"), (3, "maj"), (10, "maj"), (0, "min"), (8, "maj"), (5, "min"), (7, "maj")]),
+    "frost": dict(bpm=120, root=42, scale=MINOR, lead="glass", drums="four", cutoff=2400, seed=23,
+                  chords=[(0, "min"), (3, "maj"), (10, "maj"), (8, "maj"), (0, "min"), (3, "maj"), (5, "min"), (7, "maj")]),
+    "ember": dict(bpm=134, root=40, scale=MINOR, lead="grit", drums="heavy", cutoff=2000, seed=37,
+                  chords=[(0, "min"), (0, "min"), (1, "maj"), (0, "min"), (0, "min"), (8, "maj"), (1, "maj"), (7, "maj")]),
+    "cloud": dict(bpm=124, root=48, scale=MAJOR, lead="square", drums="four", cutoff=3000, seed=41,
+                  chords=[(0, "maj"), (7, "maj"), (9, "min"), (5, "maj"), (0, "maj"), (7, "maj"), (5, "maj"), (7, "maj")]),
+    "ruin": dict(bpm=110, root=45, scale=MINOR, lead="pluck", drums="half", cutoff=1500, seed=53,
+                 chords=[(0, "min"), (5, "min"), (7, "maj"), (0, "min"), (8, "maj"), (5, "min"), (7, "maj"), (7, "maj")]),
+    "neon": dict(bpm=126, root=45, scale=MINOR, lead="square", drums="four", cutoff=2600, seed=67,
+                 chords=[(0, "min"), (8, "maj"), (3, "maj"), (10, "maj"), (0, "min"), (8, "maj"), (5, "min"), (7, "maj")]),
+}
+
+
+def tune(spec):
+    """Writes an eight bar melody for a chord progression: chord notes on the
+    strong beats, steps along the scale in between, a rest to end most bars."""
+    r = np.random.default_rng(spec["seed"])
+    scale = [spec["root"] + 24 + o * 12 + s for o in range(3) for s in spec["scale"]]
+    at = len(spec["scale"]) + 2
+    rows = []
+    for off, quality in spec["chords"]:
+        root = spec["root"] + off
+        tones = {(root + t) % 12 for t in (0, 3 if quality == "min" else 4, 7)}
+        row = []
+        for s8 in range(8):
+            if s8 == 7 and r.random() < 0.7:
+                row.append(None)
+                continue
+            if s8 in (1, 5) and r.random() < 0.45:
+                row.append(0)
+                continue
+            at = int(np.clip(at + r.choice([-2, -1, -1, 1, 1, 2, 3]), 2, len(scale) - 3))
+            if s8 in (0, 4) or scale[at] % 12 not in spec["scale_set"]:
+                near = sorted(range(len(scale)), key=lambda i: (scale[i] % 12 not in tones, abs(i - at)))
+                at = near[0]
+            row.append(scale[at])
+        rows.append(row)
+    return rows
+
+
+def lead_voice(kind, f, d):
+    t = tt(d)
+    vib = 0.12 * np.sin(2 * np.pi * 5.5 * t) * np.minimum(1, t * 6)
+    ph = 2 * np.pi * f * t + vib
+    if kind == "marimba":
+        return bell(max(d, 0.45), f, 4.0, 1.1, 7.0)[: t.size] * 1.3 + np.sin(ph) * decay(d, 9) * 0.5
+    if kind == "glass":
+        return bell(max(d, 0.6), f, 2.76, 1.6, 4.0)[: t.size] * 1.2 + bell(max(d, 0.6), f * 2, 2.0, 0.6, 6.0)[: t.size] * 0.3
+    if kind == "grit":
+        s = saw(ph) + saw(ph * 1.007) + 0.5 * square(ph * 0.5)
+        return np.tanh(filt(s, lo=2800) * 2.2) * adsr(d, 0.004, 0.05) * 0.6
+    if kind == "pluck":
+        return pluck(max(d, 0.3), f, 5.0)[: t.size] * 1.6 + pluck(max(d, 0.3), f * 2, 9.0)[: t.size] * 0.4
+    return filt(square(ph, 0.3) * 0.6 + saw(ph * 1.004) * 0.5, lo=3400) * adsr(d, 0.008, 0.06)
+
+
+def battle(name):
+    spec = dict(TRACKS[name])
+    spec["scale_set"] = {(spec["root"] + s) % 12 for s in spec["scale"]}
+    rs = np.random.default_rng(spec["seed"])
+    beat = 60.0 / spec["bpm"]
     bars = 16
     total = int(bars * 4 * beat * SR)
-    chords = [("A", "min"), ("F", "maj"), ("C", "maj"), ("G", "maj"),
-              ("A", "min"), ("F", "maj"), ("D", "min"), ("E", "maj")]
-    roots = {"A": 45, "F": 41, "C": 48, "G": 43, "D": 50, "E": 40}
-    lead = [["A4", 0, "C5", "E5", 0, "D5", "C5", "A4"],
-            ["F4", "A4", "C5", 0, "F5", "E5", "C5", None],
-            ["E5", 0, "G5", "E5", "C5", 0, "D5", "E5"],
-            ["D5", "B4", "G4", 0, "B4", "D5", "G5", None],
-            ["A5", 0, "E5", "C5", 0, "E5", "A5", "G5"],
-            ["F5", 0, "C5", "A4", 0, "C5", "F5", "E5"],
-            ["D5", "F5", "A5", 0, "G5", "F5", "D5", None],
-            ["E5", "G#5", "B5", 0, "G#5", "E5", "B4", None]]
+    lead = tune(spec)
+    kind = spec["drums"]
 
     drums = np.zeros((total, 2))
     bass = np.zeros((total, 2))
@@ -337,58 +414,80 @@ def battle():
     arp = np.zeros((total, 2))
     mel = np.zeros((total, 2))
 
+    crash = filt(rng.normal(0, 1, (int(1.6 * SR), 2)), hi=3500) * decay(1.6, 3.5)[:, None] * 0.25
+    rise = filt(noise(2 * beat), lo=9000, hi=1200) * np.linspace(0, 1, int(2 * beat * SR)) ** 2.5 * 0.3
+
     for bar in range(bars):
-        name, quality = chords[bar % 8]
-        root = roots[name]
-        third = root + (3 if quality == "min" else 4)
-        tones = [root, third, root + 7]
+        off, quality = spec["chords"][bar % 8]
+        root = spec["root"] + off
+        tones = [root, root + (3 if quality == "min" else 4), root + 7]
         t0 = bar * 4 * beat
         full = bar >= 8
+        last = bar % 8 == 7
+        if bar % 8 == 0:
+            put(drums, t0, crash)
+        if last:
+            put(drums, t0 + 2 * beat, stereo(rise))
         for b in range(4):
-            put(drums, t0 + b * beat, kick(), 0.95)
-            if b % 2 == 1:
-                put(drums, t0 + b * beat, stereo(clap(), 0.1), 0.8)
-            put(drums, t0 + (b + 0.5) * beat, stereo(hat(open_=full and b == 3), 0.3), 0.5)
-            if full:
+            fill = last and b == 3
+            if kind in ("four", "heavy"):
+                put(drums, t0 + b * beat, kick(1.1 if kind == "heavy" else 1.0), 0.95)
+            elif kind == "break":
+                if b in (0, 2):
+                    put(drums, t0 + b * beat, kick(), 0.95)
+                if b == 1 or (b == 3 and full):
+                    put(drums, t0 + (b + 0.5) * beat, kick(0.8), 0.7)
+            else:  # half time
+                if b == 0:
+                    put(drums, t0, kick(1.1), 1.0)
+                if b == 2 and full:
+                    put(drums, t0 + 2.5 * beat, kick(0.8), 0.7)
+            snare_on = (b == 2) if kind == "half" else (b % 2 == 1)
+            if snare_on and not fill:
+                put(drums, t0 + b * beat, stereo(clap(), 0.1), 0.85)
+            if fill:      # a roll into the next section
+                for i in range(4):
+                    put(drums, t0 + (b + i / 4) * beat, stereo(clap(), -0.3 + i * 0.2), 0.35 + i * 0.15)
+            put(drums, t0 + (b + 0.5) * beat, stereo(hat(open_=(full or kind == "heavy") and b == 3), 0.3), 0.5)
+            if full or kind == "break":
                 for q in (0.25, 0.75):
-                    put(drums, t0 + (b + q) * beat, stereo(hat(), -0.3), 0.22)
-            # bass on the off beats, an octave hop at the end of the bar
-            for q in (0.5, 0.75) if full else (0.5,):
+                    put(drums, t0 + (b + q) * beat, stereo(hat(), -0.3), 0.14 + 0.1 * rs.random())
+            for q in ((0.5, 0.75) if full else (0.5,)):
                 n = root - 12 + (12 if (b == 3 and q == 0.5) else 0)
                 d = beat * 0.24
                 ph = 2 * np.pi * hz(n) * tt(d)
-                s = filt(saw(ph) + 0.6 * square(ph * 0.5), lo=520) + 0.7 * np.sin(ph)
+                s = filt(saw(ph) + 0.6 * square(ph * 0.5), lo=520 if kind != "heavy" else 900) + 0.7 * np.sin(ph)
+                if kind == "heavy":
+                    s = np.tanh(s * 1.8)
                 put(bass, t0 + (b + q) * beat, s * adsr(d, 0.004, 0.03), 0.42)
-        # pad: wide chord, ducked by the kick
+            if kind in ("half", "break"):      # a long note under the bar as well
+                d = beat * 0.9
+                put(bass, t0 + b * beat, np.sin(2 * np.pi * hz(root - 12) * tt(d)) * adsr(d, 0.01, 0.1), 0.22)
         d = 4 * beat
         chord = np.zeros((int(d * SR), 2))
         for n in (tones[0] + 12, tones[1] + 12, tones[2] + 12, tones[0] + 24):
             chord += supersaw(d, hz(n), 5, 0.014)
-        chord = filt(chord, lo=1500 if not full else 2600, hi=180)
+        chord = filt(chord, lo=spec["cutoff"] * (1.0 if full else 0.6), hi=180)
         duck = 1.0 - 0.75 * np.exp(-7.0 * ((tt(d) / beat) % 1.0) * beat * 4)
         put(pad, t0, chord * (adsr(d, 0.02, 0.05) * duck)[:, None], 0.2)
-        # arpeggio in sixteenths
         up = [tones[0], tones[1], tones[2], tones[0] + 12, tones[2], tones[1]]
-        for s16 in range(16):
-            n = up[s16 % len(up)] + 24 + (12 if (s16 % 8 == 7) else 0)
-            put(arp, t0 + s16 * beat / 4, stereo(pluck(beat * 0.5, hz(n)), np.sin(s16 * 1.7) * 0.6),
-                0.22 if full else 0.16)
-        # lead in the second half
-        if full:
-            row = lead[bar % 8]
-            for s8 in range(8):
-                if not row[s8]:
-                    continue
-                length = 1
-                while s8 + length < 8 and row[s8 + length] == 0:
-                    length += 1
-                d = length * beat / 2 * 0.95
-                f = hz(note(row[s8]))
-                ph = 2 * np.pi * f * tt(d) + 0.12 * np.sin(2 * np.pi * 5.5 * tt(d)) * np.minimum(1, tt(d) * 6)
-                s = filt(square(ph, 0.3) * 0.6 + saw(ph * 1.004) * 0.5, lo=3400) * adsr(d, 0.008, 0.06)
-                put(mel, t0 + s8 * beat / 2, stereo(s, 0.0), 0.2)
+        steps = 16 if kind != "half" else 8
+        for st in range(steps):
+            n = up[st % len(up)] + 24 + (12 if (st % 8 == 7) else 0)
+            put(arp, t0 + st * 4 * beat / steps, stereo(pluck(beat * 0.5, hz(n)), np.sin(st * 1.7) * 0.6),
+                0.2 if full else 0.14)
+        # the tune: hinted at in the first half, out in front in the second
+        row = lead[bar % 8]
+        for s8 in range(8):
+            if not row[s8] or (not full and s8 % 4 not in (0, 2)):
+                continue
+            length = 1
+            while s8 + length < 8 and row[s8 + length] == 0:
+                length += 1
+            d = length * beat / 2 * 0.95
+            put(mel, t0 + s8 * beat / 2, stereo(lead_voice(spec["lead"], hz(row[s8]), d), 0.0),
+                0.2 if full else 0.09)
 
-    # ping-pong echo on arp and lead
     for layer in (arp, mel):
         echo = np.zeros_like(layer)
         dl = int(beat * 0.75 * SR)
@@ -454,5 +553,6 @@ if __name__ == "__main__":
     for old in os.listdir(OUT) if os.path.isdir(OUT) else []:
         os.remove(os.path.join(OUT, old))
     effects()
-    write_music("battle", battle())
+    for name in TRACKS:
+        write_music(name, battle(name))
     write_music("menu", menu())

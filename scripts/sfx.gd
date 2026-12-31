@@ -5,8 +5,8 @@ extends Node
 
 const RATE := 44100
 const EFFECTS := ["jump", "stomp", "out", "pickup", "bump", "throw", "gem", "bounce", "crack", "spawn",
-	"blip", "win"]
-const TRACKS := ["battle", "menu"]
+	"blip", "win", "count", "go", "streak", "land"]
+const TRACKS := ["moss", "frost", "ember", "cloud", "ruin", "neon", "menu"]
 
 var _streams := {}
 var _voices: Array = []
