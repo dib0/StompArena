@@ -49,8 +49,12 @@ func _ready() -> void:
 	_muffle.cutoff_hz = 20000.0
 	AudioServer.add_bus_effect(_bus, _muffle)
 
-	for i in 10:
-		var p := AudioStreamPlayer.new()
+	# effects are placed left to right like the things that make them
+	for i in 12:
+		var p := AudioStreamPlayer2D.new()
+		p.max_distance = 100000.0
+		p.attenuation = 0.00001
+		p.panning_strength = 1.6
 		add_child(p)
 		_voices.append(p)
 	_music = AudioStreamPlayer.new()
@@ -65,10 +69,12 @@ func _process(dt: float) -> void:
 	_music.pitch_scale = lerpf(_music.pitch_scale, 1.07 if _tense else 1.0, minf(1.0, dt * 2.0))
 
 
-func play(n: String, pitch := 1.0, volume_db := -3.0) -> void:
+## `x` is where on the 640 wide screen the sound comes from (-1: the middle).
+func play(n: String, pitch := 1.0, volume_db := -3.0, x := -1.0) -> void:
 	if not Cfg.sfx_on or not _streams.has(n):
 		return
-	var p: AudioStreamPlayer = _voices[_next]
+	var p: AudioStreamPlayer2D = _voices[_next]
+	p.global_position = Vector2(x if x >= 0.0 else 320.0, 180.0)
 	_next = (_next + 1) % _voices.size()
 	p.stream = _streams[n]
 	p.pitch_scale = pitch * randf_range(0.96, 1.04)

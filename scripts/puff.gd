@@ -44,6 +44,7 @@ var cut_ok := false
 var on_ice := false
 var throw_cd := 0.0
 var dying := false
+var ghost := false       # a trial run for route finding: no sound, no effects, no requests
 
 # input of this tick
 var in_l := false
@@ -67,7 +68,7 @@ var ry := 0.0
 
 # host bookkeeping
 var respawn_t := -1.0
-var brain := {"stuck": 0, "wx": 320.0, "wt": 0}
+var brain := {}
 
 
 func place(px: float, py: float) -> void:
@@ -145,19 +146,21 @@ func step(dt: float, g) -> void:
 			coyote = 0.0
 			jbuf = 0.0
 			cut_ok = true
-			Sfx.play("jump", 1.0 + slot * 0.06)
+			if not ghost:
+				Sfx.play("jump", 1.0 + slot * 0.06, -6.0, x)
 		elif feather and air_jumps > 0:
 			vy = -JUMP * 0.92
 			air_jumps -= 1
 			jbuf = 0.0
 			cut_ok = true
-			g.burst(x, y, Color.WHITE, 5)
-			Sfx.play("jump", 1.4)
+			if not ghost:
+				g.burst(x, y, Color.WHITE, 5)
+				Sfx.play("jump", 1.4, -6.0, x)
 	if cut_ok and not in_j and vy < -130.0:
 		vy = -130.0
 	vy = minf(vy + GRAV * dt, MAX_FALL)
 
-	if ap and ammo > 0 and throw_cd <= 0.0:
+	if ap and ammo > 0 and throw_cd <= 0.0 and not ghost:
 		throw_cd = 0.35
 		g.request(["throw", slot, snappedf(x + facing * 9.0, 0.1), snappedf(y - 9.0, 0.1), facing])
 
@@ -198,8 +201,9 @@ func step(dt: float, g) -> void:
 					vy = -540.0
 					cut_ok = false
 					ground = false
-					g.burst(x, ny, Color("ff5d8f"), 6)
-					Sfx.play("bounce")
+					if not ghost:
+						g.burst(x, ny, Color("ff5d8f"), 6)
+						Sfx.play("bounce", 1.0, -3.0, x)
 	else:
 		var ty := floori((ny - HT) / T)
 		var hit := -1
@@ -212,8 +216,9 @@ func step(dt: float, g) -> void:
 				hit = cx
 			ny = (ty + 1) * T + HT + 0.01
 			vy = 0.0
-			Sfx.play("bump")
-			g.request(["bump", posmod(hit, Cfg.COLS), posmod(ty, Cfg.ROWS), slot])
+			if not ghost:
+				Sfx.play("bump", 1.0, -5.0, x)
+				g.request(["bump", posmod(hit, Cfg.COLS), posmod(ty, Cfg.ROWS), slot])
 	y = ny
 
 	x = fposmod(x, Cfg.W)
@@ -221,7 +226,8 @@ func step(dt: float, g) -> void:
 
 	if not dying and g.tile(floori(x / T), floori((y - 4.0) / T)) == Arenas.THORN:
 		dying = true
-		g.request(["die", slot])
+		if not ghost:
+			g.request(["die", slot])
 
 
 func _oneway_below(g) -> bool:

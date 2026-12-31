@@ -6,6 +6,7 @@ signal finished   # match is over and the player wants to go on
 signal left       # player quit the match
 
 const Bot := preload("res://scripts/bot.gd")
+const Nav := preload("res://scripts/nav.gd")
 
 const W := 640.0
 const H := 360.0
@@ -20,6 +21,8 @@ var online := false
 var auth := true          # this side decides the rules (always true offline, the host online)
 var mode := 0
 var goal := 5
+var skill := 1            # how clever the computer players are, 0 to 2
+var nav                   # routes for computer players (rule keeper only)
 var th := {}
 
 var tiles := PackedByteArray()
@@ -70,6 +73,7 @@ var _panel_box: StyleBoxFlat
 func _ready() -> void:
 	mode = cfg.mode
 	goal = cfg.goal
+	skill = int(cfg.get("skill", 1))
 	var arena: Dictionary = Arenas.LIST[cfg.arena]
 	th = Arenas.THEMES[arena.theme]
 	tiles = Arenas.tiles(cfg.arena)
@@ -89,7 +93,7 @@ func _ready() -> void:
 		p.bot = sl.kind == Cfg.BOT
 		p.color = Cfg.COLORS[i]
 		p.local = _is_local(p)
-		p.respawn_t = 0.7 + n * 0.2
+		p.respawn_t = 2.25 + n * 0.12     # after the countdown
 		players[i] = p
 		lives[i] = goal if mode == 0 else 0
 		n += 1
@@ -127,7 +131,10 @@ func _ready() -> void:
 	cl.add_child(_overlay)
 	_banner = "%s  -  %s" % [arena.name, Cfg.MODES[mode].name]
 	_banner_t = 2.5
-	Sfx.music("battle")
+	Sfx.music(arena.theme)
+	if auth:
+		nav = Nav.new()
+		nav.setup(self)
 
 
 ## Whether this side moves the player: your own puff, and the bots on the host.
@@ -304,7 +311,46 @@ func sim(dt: float) -> void:
 			parts.remove_at(i)
 		i -= 1
 
+	# power-ups pop out of their crate and drop to the floor
+	for id in items:
+		var it: Dictionary = items[id]
+		it.t -= dt
+		var cx := floori(it.x / T)
+		if it.rest:
+			var under := tile(cx, floori((it.y + 9.0) / T))
+			if not (is_solid(under) or under == Arenas.ONEWAY):
+				it.rest = false
+			continue
+		it.vy = minf(it.vy + 700.0 * dt, 380.0)
+		var nx: float = it.x + it.vx * dt
+		if solid(floori((nx + signf(it.vx) * 6.0) / T), floori(it.y / T)):
+			it.vx = -it.vx * 0.5
+		else:
+			it.x = fposmod(nx, W)
+		var ny: float = it.y + it.vy * dt
+		if it.vy > 0.0:
+			var ty := floori((ny + 8.0) / T)
+			var c := tile(floori(it.x / T), ty)
+			if c == Arenas.THORN and ny + 4.0 > ty * T + 8.0:
+				it.vy = -210.0
+				it.vx = 70.0 * (1.0 if it.vx >= 0.0 else -1.0)
+			elif (is_solid(c) or c == Arenas.ONEWAY) and it.y + 8.0 <= ty * T + 0.5:
+				ny = ty * T - 8.0
+				if it.vy > 130.0:
+					it.vy = -it.vy * 0.35
+					it.vx *= 0.6
+				else:
+					it.vy = 0.0
+					it.vx = 0.0
+					it.rest = true
+		elif solid(floori(it.x / T), floori((ny - 8.0) / T)):
+			it.vy = 0.0
+			ny = it.y
+		it.y = fposmod(ny, H)
+
 	if auth and not over:
+		if nav != null and not nav.ready:
+			nav.work(3500)
 		_rules(dt)
 	_net_tick()
 
@@ -524,7 +570,7 @@ func _handle_request(e: Array) -> void:
 						and absf(wd(q.x - (tx * T + 10.0))) < 15.0:
 					_kill(q.slot, by.slot, BY_BUMP)
 			if c == Arenas.CRATE:
-				_ev(["crate", tx, ty, _id(), randi() % 4])
+				_ev(["crate", tx, ty, _id(), randi() % 4, by.facing])
 				_timers.append({"t": 10.0, "e": ["refill", tx, ty]})
 			elif c == Arenas.CRUMBLE:
 				_ev(["break", tx, ty])
@@ -564,6 +610,9 @@ func _rules(dt: float) -> void:
 	# pick-ups
 	for id in items.keys():
 		var it: Dictionary = items[id]
+		if it.t <= 0.0:
+			_ev(["take", id, -1])
+			continue
 		for p: Puff in ps:
 			if p.alive and absf(wd(p.x - it.x)) < 12.0 and absf(hd(p.y - 8.0 - it.y)) < 14.0:
 				_ev(["take", id, p.slot])
@@ -776,7 +825,11 @@ func apply(e: Array) -> void:
 				Sfx.play("crack")
 		"crate":
 			_set_tile(int(e[1]), int(e[2]), Arenas.USED)
-			items[int(e[3])] = {"x": int(e[1]) * T + 10.0, "y": int(e[2]) * T - 9.0, "k": int(e[4])}
+			# it hops out of the top, or drops out of the bottom when the top is blocked
+			var side := -1.0 if e.size() > 5 and float(e[5]) < 0.0 else 1.0
+			var blocked := solid(int(e[1]), int(e[2]) - 1)
+			items[int(e[3])] = {"x": int(e[1]) * T + 10.0, "y": int(e[2]) * T + (29.0 if blocked else -9.0),
+				"k": int(e[4]), "vx": side * 50.0, "vy": 0.0 if blocked else -235.0, "t": 14.0, "rest": false}
 			burst(int(e[1]) * T + 10.0, int(e[2]) * T, Color("2ff3e0"), 8)
 			ring(int(e[1]) * T + 10.0, int(e[2]) * T - 8.0, Color("2ff3e0"), 24.0)
 			shake(1.5)
@@ -796,7 +849,11 @@ func apply(e: Array) -> void:
 		"take":
 			var id := int(e[1])
 			var p: Puff = _player(e[2])
-			if p == null or not items.has(id):
+			if not items.has(id):
+				return
+			if p == null:          # nobody came for it
+				dust(items[id].x, items[id].y + 6.0, 5)
+				items.erase(id)
 				return
 			match int(items[id].k):
 				SEEDS:
@@ -993,7 +1050,8 @@ func _wrapped(x: float, y: float, cb: Callable) -> void:
 func _draw_fx(n: Node2D) -> void:
 	for id in items:
 		var it: Dictionary = items[id]
-		Art.power(n, Vector2(it.x, it.y), it.k, clock + id)
+		if it.t > 3.0 or fmod(clock, 0.2) < 0.12:
+			Art.power(n, Vector2(it.x, it.y), it.k, (clock + id) if it.rest else 0.0)
 	for id in gems:
 		var ge: Dictionary = gems[id]
 		if ge.get("t", 9.0) > 2.5 or fmod(clock, 0.2) < 0.12:
