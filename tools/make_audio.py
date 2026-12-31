@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Synthesises every sound and both music tracks of Stompyard.
+"""Synthesises every sound and both music tracks of Stomp Arena.
 
 Everything is made here from oscillators, noise, filters and a convolution
 reverb; nothing is sampled. Needs numpy, and ffmpeg for the music.

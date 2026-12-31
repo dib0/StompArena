@@ -190,7 +190,7 @@ func _preview(box: Container) -> void:
 # ---------------------------------------------------------------- screens
 
 func _screen_menu(box: VBoxContainer) -> void:
-	var title := _label(box, "STOMPYARD", 46, Color("eafffb"))
+	var title := _label(box, "STOMP ARENA", 46, Color("eafffb"))
 	title.add_theme_color_override("font_outline_color", Color("12a89c"))
 	title.add_theme_constant_override("outline_size", 6)
 	title.add_theme_color_override("font_shadow_color", Color(1.0, 0.31, 0.85, 0.55))

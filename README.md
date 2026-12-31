@@ -1,11 +1,11 @@
-# Stompyard
+# Stomp Arena
 
 An original stomp arena party game for one to four players, made with Godot 4.6.
 Round little "puffs" jump on each other's heads in arenas that wrap around on
 all sides.
 
 This repository used to hold the start of a C# port of an existing fan game.
-That code is gone. Stompyard is written from scratch: its own name, characters,
+That code is gone. Stomp Arena is written from scratch: its own name, characters,
 arenas, art (all drawn in code, lit by shaders) and sound (synthesised by
 `tools/make_audio.py`).
 Nothing was taken from another game, which is what makes the MIT license possible.
@@ -52,8 +52,8 @@ carries it along.
 
 With Docker (after the export above):
 
-    docker build -t stompyard .
-    docker run -p 8765:8765 stompyard
+    docker build -t stomparena .
+    docker run -p 8765:8765 stomparena
 
 For real use put it behind a reverse proxy with TLS (browsers require `wss://`
 on an `https://` page) and start it with `--trust-proxy` and, if you like,

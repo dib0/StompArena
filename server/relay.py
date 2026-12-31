@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stompyard room server.
+"""Stomp Arena room server.
 
 One small process, Python standard library only. It does two things:
 
@@ -136,7 +136,7 @@ class Server:
 
     async def static(self, writer, path, head_only):
         if not self.web:
-            await self.reply(writer, 404, "Stompyard room server. No web build is served here.")
+            await self.reply(writer, 404, "Stomp Arena room server. No web build is served here.")
             return
         if "\x00" in path or "%" in path or "\\" in path:
             await self.reply(writer, 400, "Bad path")
@@ -317,20 +317,20 @@ class Server:
 
 
 async def main():
-    ap = argparse.ArgumentParser(description="Stompyard room server")
+    ap = argparse.ArgumentParser(description="Stomp Arena room server")
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8765)))
-    ap.add_argument("--web", default=os.environ.get("STOMPYARD_WEB", ""),
+    ap.add_argument("--web", default=os.environ.get("STOMPARENA_WEB", ""),
                     help="folder with the web build to serve (optional)")
     ap.add_argument("--origin", action="append", default=[],
                     help="allowed Origin for WebSocket connections, repeatable (default: any)")
     ap.add_argument("--trust-proxy", action="store_true",
                     help="take the client address from X-Forwarded-For (only behind your own proxy)")
     a = ap.parse_args()
-    origins = a.origin or [o for o in os.environ.get("STOMPYARD_ORIGINS", "").split(",") if o]
+    origins = a.origin or [o for o in os.environ.get("STOMPARENA_ORIGINS", "").split(",") if o]
     server = Server(a.web, origins, a.trust_proxy)
     srv = await asyncio.start_server(server.handle, a.host, a.port, limit=16 * 1024)
-    print("Stompyard room server on %s:%d%s" % (a.host, a.port, ", serving " + server.web if server.web else ""),
+    print("Stomp Arena room server on %s:%d%s" % (a.host, a.port, ", serving " + server.web if server.web else ""),
           flush=True)
     async with srv:
         await srv.serve_forever()
