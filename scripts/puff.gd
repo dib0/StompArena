@@ -54,6 +54,13 @@ var in_a := false
 var prev_j := false
 var prev_a := false
 
+# looks only
+var squash := 0.0
+var landed := false
+var blink := 0.0
+var was_ground := false
+var air_vy := 0.0
+
 # remote players: where the owner last said they were
 var rx := 0.0
 var ry := 0.0
@@ -96,6 +103,16 @@ func tick(dt: float) -> void:
 	zoom = maxf(0.0, zoom - dt)
 	if ground and absf(vx) > 10.0:
 		walk += dt * 18.0
+	landed = ground and not was_ground and air_vy > 150.0
+	if landed:
+		squash = 1.0
+	was_ground = ground
+	if not ground:
+		air_vy = vy
+	squash = maxf(0.0, squash - dt * 5.0)
+	blink -= dt
+	if blink < -0.12:
+		blink = randf_range(1.5, 4.5)
 
 
 ## Full movement step for a player this peer controls.

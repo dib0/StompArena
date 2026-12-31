@@ -15,12 +15,31 @@ var room_slots: Array = []
 var _copied := ""
 
 
+var _content: Control
+var _decor: Control
+var _lights: Control
+
+
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	theme = Art.theme()
-	for i in 7:
-		_drift.append({"x": randf() * 640.0, "y": randf() * 360.0, "vx": randf_range(-25, 25),
-			"vy": randf_range(-18, 18), "c": i % 4})
+	for i in 8:
+		_drift.append({"x": randf() * 640.0, "y": randf() * 360.0, "vx": randf_range(-25, 25) + (12.0 if i % 2 else -12.0),
+			"vy": randf_range(-14, 14), "c": i % 4, "s": randf_range(1.2, 2.6), "p": randf() * 6.0})
+	add_child(Fx.sky(Arenas.THEMES["neon"]))
+	_decor = Control.new()
+	_decor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_decor.draw.connect(_draw_decor)
+	add_child(_decor)
+	_lights = Control.new()
+	_lights.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_lights.material = Fx.add_mat()
+	_lights.draw.connect(_draw_lights)
+	add_child(_lights)
+	_content = Control.new()
+	_content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_content.mouse_filter = Control.MOUSE_FILTER_PASS
+	add_child(_content)
 	show_screen("menu")
 	Net.room_entered.connect(_on_room_entered)
 	Net.peers_changed.connect(_on_peers_changed)
@@ -44,26 +63,41 @@ func _process(dt: float) -> void:
 		return
 	_t += dt
 	for d: Dictionary in _drift:
-		d.x = fposmod(d.x + d.vx * dt, 640.0)
-		d.y = fposmod(d.y + d.vy * dt, 360.0)
-	queue_redraw()
+		d.x = fposmod(d.x + d.vx * dt + 40.0, 720.0) - 40.0
+		d.y = fposmod(d.y + (d.vy + sin(_t * 0.8 + d.p) * 10.0) * dt + 40.0, 440.0) - 40.0
+	_decor.queue_redraw()
+	_lights.queue_redraw()
 
 
-func _draw() -> void:
-	Art.gradient(self, Rect2(0, 0, 640, 360), Color("141a33"), Color("2b2f6b"))
+func _draw_decor() -> void:
 	for d: Dictionary in _drift:
-		Art.puff(self, Vector2(d.x, d.y), Cfg.COLORS[d.c], 1 if d.vx > 0 else -1, _t * 8.0, 0.0, true,
-			false, false, 0.22, 2.0)
+		Art.puff(_decor, Vector2(d.x, d.y), Cfg.COLORS[d.c], 1 if d.vx > 0 else -1, _t * 7.0 + d.p,
+			sin(_t * 0.8 + d.p) * 200.0, false, false, d.c == 3, 0.5, d.s, 0.0, fmod(_t + d.p, 3.5) < 0.12)
+	_decor.draw_rect(Rect2(0, 0, 640, 360), Color(0.02, 0.02, 0.1, 0.38))
+
+
+func _draw_lights() -> void:
+	for d: Dictionary in _drift:
+		Fx.light(_lights, Vector2(d.x, d.y - 8.0 * d.s), 30.0 * d.s, Color(Cfg.COLORS[d.c], 0.16))
+	if screen == "menu":
+		Fx.light(_lights, Vector2(320, 78), 210.0, Color(0.18, 0.95, 0.88, 0.16 + 0.04 * sin(_t * 2.0)))
+		Fx.light(_lights, Vector2(320, 78), 110.0, Color(1.0, 0.31, 0.85, 0.1))
 
 
 # ---------------------------------------------------------------- widgets
 
 func _build() -> void:
-	for c in get_children():
+	for c in _content.get_children():
 		c.free()
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(center)
+	_content.add_child(center)
+	if _focus == "":     # a new screen fades and slides in; a refresh does not
+		center.modulate.a = 0.0
+		center.position.y = 10.0
+		var tw := center.create_tween().set_parallel(true)
+		tw.tween_property(center, "modulate:a", 1.0, 0.22)
+		tw.tween_property(center, "position:y", 0.0, 0.25).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 5)
 	center.add_child(box)
@@ -142,20 +176,26 @@ func _preview(box: Container) -> void:
 	var arena: Dictionary = Arenas.LIST[Cfg.arena]
 	var th: Dictionary = Arenas.THEMES[arena.theme]
 	var tiles := Arenas.tiles(Cfg.arena)
-	p.draw.connect(func() -> void:
-		Art.gradient(p, Rect2(0, 0, 224, 126), th.sky_a, th.sky_b)
-		for ty in Cfg.ROWS:
-			for tx in Cfg.COLS:
-				var c := tiles[ty * Cfg.COLS + tx]
-				if c != Arenas.EMPTY:
-					Art.tile(p, c, tx, ty, th, ty > 0 and tiles[(ty - 1) * Cfg.COLS + tx] == Arenas.EMPTY, 7.0)
-		p.draw_rect(Rect2(0, 0, 224, 126), Color("3a4680"), false, 1.0))
+	var sky := Fx.sky(th)
+	sky.size = Vector2(224, 126)
+	p.add_child(sky)
+	var front := Control.new()
+	front.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_child(front)
+	front.draw.connect(func() -> void:
+		Art.grid(front, tiles, th, 7.0)
+		front.draw_rect(Rect2(0, 0, 224, 126), Color("4a58a8"), false, 1.5))
 
 
 # ---------------------------------------------------------------- screens
 
 func _screen_menu(box: VBoxContainer) -> void:
-	_label(box, "STOMPYARD", 40, Color("3df5d0"))
+	var title := _label(box, "STOMPYARD", 46, Color("eafffb"))
+	title.add_theme_color_override("font_outline_color", Color("12a89c"))
+	title.add_theme_constant_override("outline_size", 6)
+	title.add_theme_color_override("font_shadow_color", Color(1.0, 0.31, 0.85, 0.55))
+	title.add_theme_constant_override("shadow_offset_y", 3)
+	title.add_theme_constant_override("shadow_outline_size", 8)
 	_label(box, "a stomp arena for one to four puffs", 11, Color("9aa6d6"))
 	box.add_child(_gap(8))
 	_button(box, "local", "Local match", func() -> void: show_screen("setup"))
@@ -212,7 +252,7 @@ func _cycle_slot(sl: Dictionary) -> void:
 
 
 func _screen_setup(box: VBoxContainer) -> void:
-	_label(box, "Local match", 18, Color("3df5d0"))
+	_label(box, "Local match", 18, Color("2ff3e0"))
 	var cols := HBoxContainer.new()
 	cols.add_theme_constant_override("separation", 16)
 	box.add_child(cols)
@@ -276,7 +316,7 @@ func _screen_setup(box: VBoxContainer) -> void:
 
 
 func _screen_how(box: VBoxContainer) -> void:
-	_label(box, "How to play", 18, Color("3df5d0"))
+	_label(box, "How to play", 18, Color("2ff3e0"))
 	_label(box, "Land on another puff's head to stomp it. Do not get stomped yourself.\n" +
 		"The arena wraps around: walk off one side and you come back on the other.\n" +
 		"Hit a ribbon crate from below for a power-up. Hitting a block from below\n" +
@@ -322,7 +362,7 @@ func _edit(box: Container, id: String, value: String, hint: String, changed: Cal
 
 
 func _screen_online(box: VBoxContainer) -> void:
-	_label(box, "Online match", 18, Color("3df5d0"))
+	_label(box, "Online match", 18, Color("2ff3e0"))
 	if Net.connecting:
 		_label(box, "Connecting to the room server...", 11)
 		_button(box, "cancel", "Cancel", func() -> void:
@@ -447,7 +487,7 @@ func _screen_lobby(box: VBoxContainer) -> void:
 	var host := Net.is_host()
 	if host:
 		send_lobby()
-	_label(box, "Room %s" % Net.room, 20, Color("3df5d0"))
+	_label(box, "Room %s" % Net.room, 20, Color("2ff3e0"))
 	var web := OS.has_feature("web")
 	_label(box, "Send this link to the others:" if web else "Others join with this room code.", 9, Color("9aa6d6"))
 	var row := HBoxContainer.new()

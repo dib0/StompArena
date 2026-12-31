@@ -46,16 +46,25 @@ var _timers: Array = []
 var _gem_t := 1.0
 var _sec := 0.0
 
-var _bg: Node2D
+var _world: Node2D
 var _tl: Node2D
 var _fx: Node2D
+var _lit: Node2D
 var _hud: Node2D
+var _post: ColorRect
 var _overlay: Control
 var _touches := {}
 var _touch_seen := false
-var _stars: Array = []
 var _banner := ""
 var _banner_t := 0.0
+
+# looks only
+var _amb: Array = []
+var _shake := 0.0
+var _punch := 0.0
+var _freeze := 0
+var _pop := [0.0, 0.0, 0.0, 0.0]
+var _panel_box: StyleBoxFlat
 
 
 func _ready() -> void:
@@ -85,16 +94,30 @@ func _ready() -> void:
 		lives[i] = goal if mode == 0 else 0
 		n += 1
 
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 7 + cfg.arena
-	for i in 40:
-		_stars.append(Vector3(rng.randf() * W, rng.randf() * H * 0.75, rng.randf()))
+	for i in 46:
+		_amb.append({"x": randf() * W, "y": randf() * H, "s": randf() * 100.0, "z": randf_range(0.4, 1.0)})
+	_panel_box = Art.glass()
 
-	_bg = _layer(_draw_bg)
+	add_child(Fx.sky(th))
+	_world = Node2D.new()
+	add_child(_world)
 	_tl = _layer(_draw_tiles)
 	_fx = _layer(_draw_fx)
-	_hud = _layer(_draw_hud)
+	_lit = _layer(_draw_lights)
+	_lit.material = Fx.add_mat()
+	var hl := CanvasLayer.new()
+	hl.layer = 2
+	add_child(hl)
+	_hud = Node2D.new()
+	_hud.draw.connect(_draw_hud.bind(_hud))
+	hl.add_child(_hud)
+	var pl := CanvasLayer.new()
+	pl.layer = 5
+	add_child(pl)
+	_post = Fx.post()
+	pl.add_child(_post)
 	var cl := CanvasLayer.new()
+	cl.layer = 10
 	add_child(cl)
 	_overlay = Control.new()
 	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -116,9 +139,15 @@ func _is_local(p: Puff) -> bool:
 	return p.peer == Net.my_id
 
 
+func _exit_tree() -> void:
+	Engine.time_scale = 1.0
+	Sfx.muffle(false)
+	Sfx.tension(false)
+
+
 func _layer(cb: Callable) -> Node2D:
 	var n := Node2D.new()
-	add_child(n)
+	_world.add_child(n)
 	n.draw.connect(cb.bind(n))
 	return n
 
@@ -152,10 +181,35 @@ func hd(d: float) -> float:
 	return fposmod(d + H * 0.5, H) - H * 0.5
 
 
+# Particles. k: 0 spark (glows), 1 dust, 2 ring, 3 confetti, 4 text, 5 light beam.
+func _part(k: int, x: float, y: float, vx: float, vy: float, grav: float, life: float, col: Color, extra = null) -> void:
+	if parts.size() < 500:
+		parts.append({"k": k, "x": x, "y": y, "vx": vx, "vy": vy, "g": grav, "t": life, "t0": life, "c": col, "e": extra})
+
+
 func burst(x: float, y: float, col: Color, n: int) -> void:
 	for i in n:
-		parts.append({"x": x, "y": y - 4.0, "vx": randf_range(-90, 90), "vy": randf_range(-160, -20),
-			"t": randf_range(0.3, 0.6), "c": col})
+		var a := randf() * TAU
+		var sp := randf_range(40.0, 170.0)
+		_part(0, x, y - 5.0, cos(a) * sp, sin(a) * sp - 50.0, 420.0, randf_range(0.3, 0.7), col.lightened(randf() * 0.4))
+
+
+func dust(x: float, y: float, n: int) -> void:
+	for i in n:
+		_part(1, x + randf_range(-5, 5), y - 1.0, randf_range(-45, 45), randf_range(-22, -4), -10.0,
+			randf_range(0.25, 0.5), Color(1, 1, 1, 0.5), randf_range(2.0, 4.5))
+
+
+func ring(x: float, y: float, col: Color, size := 34.0) -> void:
+	_part(2, x, y, 0.0, 0.0, 0.0, 0.35, col, size)
+
+
+func popup(x: float, y: float, txt: String, col: Color) -> void:
+	_part(4, x, y, 0.0, -34.0, 0.0, 0.9, col, txt)
+
+
+func shake(amount: float) -> void:
+	_shake = maxf(_shake, amount)
 
 
 func active() -> Array:
@@ -171,13 +225,31 @@ func active() -> Array:
 func _physics_process(dt: float) -> void:
 	if paused:
 		return
+	if _freeze > 0:       # a few still frames sell an impact
+		_freeze -= 1
+		return
 	sim(dt)
 
 
 func _process(dt: float) -> void:
 	clock += dt
 	_banner_t -= dt
+	_shake = maxf(0.0, _shake - dt * 22.0)
+	_punch = maxf(0.0, _punch - dt * 5.0)
+	for i in 4:
+		_pop[i] = maxf(0.0, _pop[i] - dt * 3.0)
+	_post.material.set_shader_parameter("punch", _punch)
+	# after the last knock-out the view leans in on the winner
+	var z := 1.0
+	var focus := Vector2(W, H) * 0.5
+	if over:
+		z = 1.0 + 0.16 * smoothstep(0.0, 1.2, over_t)
+		if winner >= 0 and players[winner] != null and players[winner].alive:
+			focus = Vector2(players[winner].x, players[winner].y - 10.0)
+	_world.scale = Vector2(z, z)
+	_world.position = -focus * (z - 1.0) + Vector2(randf_range(-1, 1), randf_range(-1, 1)) * _shake
 	_fx.queue_redraw()
+	_lit.queue_redraw()
 	_hud.queue_redraw()
 
 
@@ -192,6 +264,10 @@ func sim(dt: float) -> void:
 		p.tick(dt)
 		if not p.alive:
 			continue
+		if p.landed:
+			dust(p.x, p.y, 5)
+		if p.zoom > 0.0 and tick_n % 3 == 0:
+			_part(1, p.x, p.y - 8.0, 0.0, 0.0, 0.0, 0.25, Color(p.color, 0.45), 6.0)
 		if p.local:
 			if over:
 				p.clear_input()
@@ -221,7 +297,7 @@ func sim(dt: float) -> void:
 	while i >= 0:
 		var q: Dictionary = parts[i]
 		q.t -= dt
-		q.vy += 500.0 * dt
+		q.vy += q.g * dt
 		q.x += q.vx * dt
 		q.y += q.vy * dt
 		if q.t <= 0.0:
@@ -658,8 +734,10 @@ func apply(e: Array) -> void:
 			if p == null:
 				return
 			p.place(float(e[2]), float(e[3]))
-			burst(p.x, p.y, p.color, 8)
-			Sfx.play("spawn")
+			burst(p.x, p.y, p.color, 10)
+			ring(p.x, p.y - 8.0, p.color, 30.0)
+			_part(5, p.x, p.y, 0.0, 0.0, 0.0, 0.5, p.color)
+			Sfx.play("spawn", 1.0, -8.0)
 		"kill":
 			var p: Puff = _player(e[1])
 			if p == null:
@@ -670,10 +748,22 @@ func apply(e: Array) -> void:
 			p.feather = false
 			p.hat = false
 			p.zoom = 0.0
-			burst(p.x, p.y, p.color, 16)
+			burst(p.x, p.y, p.color, 22)
+			burst(p.x, p.y, Color.WHITE, 6)
+			ring(p.x, p.y - 8.0, p.color, 46.0)
+			dust(p.x, p.y, 6)
+			shake(5.0)
+			_punch = 1.0
+			if not online:
+				_freeze = 3
+			var by: Puff = _player(e[2])
+			if by != null and mode != 2:
+				popup(p.x, p.y - 22.0, "+1", by.color.lightened(0.3))
 			Sfx.play("stomp" if int(e[3]) == BY_STOMP else "out")
 		"hop":
 			var p: Puff = _player(e[1])
+			if p != null:
+				dust(p.x, p.y, 3)
 			if p != null and p.local:
 				p.vy = -float(e[2]) * (1.25 if p.in_j else 1.0)
 				p.cut_ok = false
@@ -687,13 +777,18 @@ func apply(e: Array) -> void:
 		"crate":
 			_set_tile(int(e[1]), int(e[2]), Arenas.USED)
 			items[int(e[3])] = {"x": int(e[1]) * T + 10.0, "y": int(e[2]) * T - 9.0, "k": int(e[4])}
-			Sfx.play("pickup", 0.7)
+			burst(int(e[1]) * T + 10.0, int(e[2]) * T, Color("2ff3e0"), 8)
+			ring(int(e[1]) * T + 10.0, int(e[2]) * T - 8.0, Color("2ff3e0"), 24.0)
+			shake(1.5)
+			Sfx.play("bump")
 		"refill":
 			if tile(int(e[1]), int(e[2])) == Arenas.USED:
 				_set_tile(int(e[1]), int(e[2]), Arenas.CRATE)
 		"break":
 			_set_tile(int(e[1]), int(e[2]), Arenas.EMPTY)
 			burst(int(e[1]) * T + 10.0, int(e[2]) * T + 14.0, th.tile.lerp(th.top, 0.35), 10)
+			dust(int(e[1]) * T + 10.0, int(e[2]) * T + 12.0, 6)
+			shake(2.0)
 			Sfx.play("crack")
 		"regen":
 			if tile(int(e[1]), int(e[2])) == Arenas.EMPTY:
@@ -713,6 +808,9 @@ func apply(e: Array) -> void:
 					p.hat = true
 				ZOOM:
 					p.zoom = 10.0
+			var kind := int(items[id].k)
+			popup(p.x, p.y - 24.0, POWER_NAMES[kind], Art.POWER_COLORS[kind])
+			ring(p.x, p.y - 8.0, Art.POWER_COLORS[kind], 30.0)
 			items.erase(id)
 			Sfx.play("pickup")
 		"gem":
@@ -720,7 +818,10 @@ func apply(e: Array) -> void:
 		"gemtake":
 			if gems.has(int(e[1])):
 				var ge: Dictionary = gems[int(e[1])]
-				burst(ge.x, ge.y, Color("ff5d8f"), 5)
+				burst(ge.x, ge.y, Color("ff5d8f"), 7)
+				var taker: Puff = _player(e[2])
+				if taker != null:
+					popup(ge.x, ge.y - 10.0, "+1", Color("ff9dbb"))
 				gems.erase(int(e[1]))
 				if int(e[2]) >= 0:
 					Sfx.play("gem")
@@ -735,17 +836,39 @@ func apply(e: Array) -> void:
 		"projx":
 			projs.erase(int(e[1]))
 		"sc":
+			var close := false
 			for i in 4:
+				if scores[i] != int(e[1][i]) or lives[i] != int(e[2][i]):
+					_pop[i] = 1.0
 				scores[i] = int(e[1][i])
 				lives[i] = int(e[2][i])
+				if players[i] != null and mode in [1, 2] and scores[i] >= goal - 1:
+					close = true
+			if mode == 0:
+				var one_left := 0
+				for q: Puff in active():
+					if lives[q.slot] == 1:
+						one_left += 1
+				close = one_left >= active().size() - 1 and one_left > 0
+			if mode == 3:
+				close = float(e[3]) <= 15.0
+			Sfx.tension(close and not over)
 			if not auth:
 				time_left = float(e[3])
 		"end":
 			over = true
 			over_t = 0.0
 			winner = int(e[1])
-			Sfx.music("")
+			Sfx.tension(false)
+			Sfx.muffle(true)
 			Sfx.play("win")
+			_punch = 1.0
+			shake(6.0)
+			for i in 90:
+				_part(3, randf() * W, randf_range(-60.0, 0.0), randf_range(-30, 30), randf_range(40, 120), 60.0,
+					randf_range(2.0, 4.0), Cfg.COLORS[i % 4].lightened(randf() * 0.4), randf() * TAU)
+			Engine.time_scale = 0.35
+			get_tree().create_timer(0.7, true, false, true).timeout.connect(func() -> void: Engine.time_scale = 1.0)
 
 
 # ---------------------------------------------------------------- overlays
@@ -755,6 +878,7 @@ func _toggle_pause() -> void:
 		_resume()
 		return
 	paused = _pauses_game()
+	Sfx.muffle(true)
 	var box := _panel("Paused" if paused else "Match menu")
 	_button(box, "Resume", _resume).grab_focus()
 	_button(box, "Leave match", func() -> void: left.emit())
@@ -766,6 +890,7 @@ func _pauses_game() -> bool:
 
 func _resume() -> void:
 	paused = false
+	Sfx.muffle(false)
 	for c in _overlay.get_children():
 		c.queue_free()
 	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -849,30 +974,20 @@ func _stat(p: Puff) -> String:
 
 # ---------------------------------------------------------------- drawing
 
-func _draw_bg(n: Node2D) -> void:
-	Art.gradient(n, Rect2(0, 0, W, H), th.sky_a, th.sky_b)
-	for s: Vector3 in _stars:
-		n.draw_circle(Vector2(s.x, s.y), 0.6 + s.z, Color(1, 1, 1, 0.15 + s.z * 0.35))
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 99 + cfg.arena
-	for layer in 2:
-		var col: Color = th.deco.darkened(0.25 * (1 - layer))
-		col.a = 0.55 + 0.3 * layer
-		var pts := PackedVector2Array([Vector2(0, H)])
-		var x := 0.0
-		while x <= W + 40.0:
-			pts.append(Vector2(x, H - 60.0 - layer * -30.0 - rng.randf() * 70.0))
-			x += 40.0
-		pts.append(Vector2(W, H))
-		n.draw_colored_polygon(pts, col)
-
-
 func _draw_tiles(n: Node2D) -> void:
-	for ty in Cfg.ROWS:
-		for tx in Cfg.COLS:
-			var c := tiles[ty * Cfg.COLS + tx]
-			if c != Arenas.EMPTY:
-				Art.tile(n, c, tx, ty, th, ty > 0 and not is_solid(tile(tx, ty - 1)))
+	Art.grid(n, tiles, th)
+
+
+## Calls `cb` for every place a thing at (x, y) shows up, counting the copies
+## that peek in from the other side of the wrapping field.
+func _wrapped(x: float, y: float, cb: Callable) -> void:
+	for ox in [0.0, -W, W]:
+		if x + ox < -14.0 or x + ox > W + 14.0:
+			continue
+		for oy in [0.0, -H, H]:
+			if y + oy < -6.0 or y + oy > H + 22.0:
+				continue
+			cb.call(Vector2(x + ox, y + oy))
 
 
 func _draw_fx(n: Node2D) -> void:
@@ -881,68 +996,182 @@ func _draw_fx(n: Node2D) -> void:
 		Art.power(n, Vector2(it.x, it.y), it.k, clock + id)
 	for id in gems:
 		var ge: Dictionary = gems[id]
-		Art.gem(n, Vector2(ge.x, ge.y), clock + id)
+		if ge.get("t", 9.0) > 2.5 or fmod(clock, 0.2) < 0.12:
+			Art.gem(n, Vector2(ge.x, ge.y), clock + id)
 	for id in projs:
 		var pr: Dictionary = projs[id]
-		n.draw_circle(Vector2(pr.x, pr.y), 3.0, Color("ffd166"))
-		n.draw_circle(Vector2(pr.x - 1, pr.y - 1), 1.2, Color("fff3c4"))
+		n.draw_circle(Vector2(pr.x, pr.y), 3.2, Color("ffd166"), true, -1.0, true)
+		n.draw_circle(Vector2(pr.x - 1, pr.y - 1), 1.3, Color("fff3c4"), true, -1.0, true)
+
+	for q: Dictionary in parts:
+		var f: float = clampf(q.t / q.t0, 0.0, 1.0)
+		match int(q.k):
+			1:
+				n.draw_circle(Vector2(q.x, q.y), q.e * (1.6 - f * 0.6), Color(q.c, q.c.a * f), true, -1.0, true)
+			3:
+				n.draw_set_transform(Vector2(q.x, q.y), q.e + q.t * 6.0, Vector2(1.0, cos(q.t * 9.0 + q.e)))
+				n.draw_rect(Rect2(-2.5, -1.5, 5, 3), Color(q.c, minf(1.0, q.t * 2.0)))
+				n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
 	for p: Puff in active():
 		if not p.alive:
 			continue
 		var a := 1.0
 		if p.invuln > 0.0:
-			a = 0.35 + 0.35 * absf(sin(clock * 18.0))
-		for ox in [0.0, -W, W]:
-			if p.x + ox < -12.0 or p.x + ox > W + 12.0:
-				continue
-			for oy in [0.0, -H, H]:
-				if p.y + oy < -4.0 or p.y + oy > H + 20.0:
-					continue
-				var at := Vector2(p.x + ox, p.y + oy)
-				if p.zoom > 0.0:
-					n.draw_line(at + Vector2(-p.facing * 9, -11), at + Vector2(-p.facing * 16, -11), Color("7df9ff"), 1.0)
-					n.draw_line(at + Vector2(-p.facing * 9, -5), at + Vector2(-p.facing * 18, -5), Color("7df9ff"), 1.0)
-				Art.puff(n, at, p.color, p.facing, p.walk, p.vy, p.ground, p.hat, p.feather, a)
-				if p.ammo > 0:
-					for i in p.ammo:
-						n.draw_circle(at + Vector2(-8 + i * 4, -24), 1.4, Color("ffd166"))
+			a = 0.4 + 0.35 * absf(sin(clock * 18.0))
+		# eyes follow the nearest other puff
+		var look := Vector2.ZERO
+		var best := 1e9
+		for o: Puff in active():
+			if o != p and o.alive:
+				var dv := Vector2(wd(o.x - p.x), hd(o.y - p.y))
+				if dv.length() < best:
+					best = dv.length()
+					look = dv.normalized()
+		_wrapped(p.x, p.y, func(at: Vector2) -> void:
+			if p.ground:
+				n.draw_set_transform(at, 0.0, Vector2(1.0, 0.3))
+				n.draw_circle(Vector2.ZERO, 8.0, Color(0, 0, 0.05, 0.3), true, -1.0, true)
+				n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			Art.puff(n, at, p.color, p.facing, p.walk, p.vy, p.ground, p.hat, p.feather, a, 1.0, p.squash,
+				p.blink < 0.0, look)
+			for i in p.ammo:
+				n.draw_circle(at + Vector2(-8 + i * 4, -26), 1.5, Color("ffd166"), true, -1.0, true))
+
 	for q: Dictionary in parts:
-		n.draw_rect(Rect2(q.x - 1.5, q.y - 1.5, 3, 3), Color(q.c, clampf(q.t * 3.0, 0.0, 1.0)))
+		if int(q.k) == 4:
+			var f: float = clampf(q.t / q.t0, 0.0, 1.0)
+			var grow := 1.0 + 0.5 * smoothstep(0.75, 1.0, f)
+			Art.text(n, Vector2(q.x - 40.0, q.y), q.e, int(11 * grow), Color(q.c, minf(1.0, f * 3.0)),
+				HORIZONTAL_ALIGNMENT_CENTER, 80.0)
+
+
+## Everything that glows. This layer is added on top of the picture, so
+## colours here make what is underneath brighter.
+func _draw_lights(n: Node2D) -> void:
+	var glow: Color = th.glow
+	# the air: fireflies, snow, embers, motes or rain
+	var kind: String = th.amb
+	for a: Dictionary in _amb:
+		var t: float = clock * a.z + a.s
+		var pos := Vector2.ZERO
+		match kind:
+			"fireflies":
+				pos = Vector2(a.x + sin(t * 0.7) * 26.0, a.y + cos(t * 0.5 + a.s) * 18.0)
+				Fx.light(n, pos, 5.0 + 3.0 * a.z, Color(glow, 0.25 + 0.3 * absf(sin(t * 1.9))))
+			"snow":
+				pos = Vector2(fposmod(a.x + sin(t) * 14.0 + clock * 8.0, W), fposmod(a.y + clock * 26.0 * a.z, H))
+				Fx.light(n, pos, 2.0 + 2.5 * a.z, Color(1, 1, 1, 0.5))
+			"embers":
+				pos = Vector2(fposmod(a.x + sin(t * 1.3) * 12.0, W), fposmod(a.y - clock * 34.0 * a.z, H))
+				Fx.light(n, pos, 2.5 + 3.0 * a.z, Color(1.0, 0.5, 0.15, 0.3 + 0.3 * absf(sin(t * 3.0))))
+			"rain":
+				pos = Vector2(fposmod(a.x - clock * 30.0, W), fposmod(a.y + clock * 260.0 * a.z, H))
+				n.draw_line(pos, pos + Vector2(-2.0, 14.0), Color(glow.lerp(th.top, a.z), 0.22), 1.0)
+			_:
+				pos = Vector2(fposmod(a.x + clock * 7.0 * a.z, W), a.y + sin(t * 0.4) * 10.0)
+				Fx.light(n, pos, 3.0 + 4.0 * a.z, Color(glow, 0.14))
+
+	# tiles that give off light
+	for ty in Cfg.ROWS:
+		for tx in Cfg.COLS:
+			var c := tiles[ty * Cfg.COLS + tx]
+			var mid := Vector2(tx * T + 10.0, ty * T + 10.0)
+			if c == Arenas.CRATE:
+				Fx.light(n, mid, 22.0, Color(0.18, 0.95, 0.88, 0.22 + 0.1 * sin(clock * 3.0 + tx)))
+			elif c == Arenas.BOUNCE:
+				Fx.light(n, mid + Vector2(0, -8), 20.0, Color(1.0, 0.25, 0.52, 0.3))
+			elif c == Arenas.THORN:
+				Fx.light(n, mid + Vector2(0, -2), 10.0, Color(1, 1, 1, 0.1))
+			elif c == Arenas.SOLID and (tx + ty) % 3 == 0 and not is_solid(tile(tx, ty - 1)):
+				Fx.light(n, mid + Vector2(0, -10), 26.0, Color(th.top, 0.09))
+
+	for id in items:
+		var it: Dictionary = items[id]
+		Fx.light(n, Vector2(it.x, it.y), 24.0, Color(Art.POWER_COLORS[it.k], 0.4))
+	for id in gems:
+		var ge: Dictionary = gems[id]
+		Fx.light(n, Vector2(ge.x, ge.y), 18.0, Color(1.0, 0.36, 0.56, 0.45))
+		var sp := fmod(clock * 1.3 + id * 0.37, 1.0)
+		if sp < 0.25:
+			var s := sin(sp / 0.25 * PI) * 6.0
+			var at := Vector2(ge.x + 3.0, ge.y - 4.0)
+			n.draw_line(at - Vector2(s, 0), at + Vector2(s, 0), Color(1, 1, 1, 0.8), 1.0)
+			n.draw_line(at - Vector2(0, s), at + Vector2(0, s), Color(1, 1, 1, 0.8), 1.0)
+	for id in projs:
+		var pr: Dictionary = projs[id]
+		Fx.light(n, Vector2(pr.x, pr.y), 14.0, Color(1.0, 0.82, 0.4, 0.6))
+		n.draw_line(Vector2(pr.x, pr.y), Vector2(pr.x - pr.vx * 0.05, pr.y - pr.vy * 0.05), Color(1.0, 0.82, 0.4, 0.5), 2.0)
+
+	for p: Puff in active():
+		if not p.alive:
+			continue
+		_wrapped(p.x, p.y, func(at: Vector2) -> void:
+			Fx.light(n, at + Vector2(0, -8), 26.0, Color(p.color, 0.22))
+			if p.zoom > 0.0:
+				Fx.light(n, at + Vector2(-p.facing * 10.0, -8), 20.0, Color(0.5, 0.97, 1.0, 0.4))
+			if p.invuln > 0.0:
+				n.draw_arc(at + Vector2(0, -8), 12.0 + sin(clock * 10.0), 0.0, TAU, 24, Color(1, 1, 1, 0.35), 1.2, true))
+
+	for q: Dictionary in parts:
+		var f: float = clampf(q.t / q.t0, 0.0, 1.0)
+		var at := Vector2(q.x, q.y)
+		match int(q.k):
+			0:
+				n.draw_line(at, at - Vector2(q.vx, q.vy) * 0.035, Color(q.c, f), 1.6)
+				Fx.light(n, at, 6.0, Color(q.c, f * 0.6))
+			2:
+				var r: float = q.e * (1.0 - f * f)
+				n.draw_arc(at, r, 0.0, TAU, 32, Color(q.c, f * 0.9), 1.0 + 2.5 * f, true)
+				Fx.light(n, at, r * 1.4, Color(q.c, f * 0.35))
+			5:
+				var wd2 := 14.0 * f
+				n.draw_polygon(PackedVector2Array([at + Vector2(-wd2, 0), at + Vector2(wd2, 0),
+					at + Vector2(wd2 * 0.4, -H), at + Vector2(-wd2 * 0.4, -H)]),
+					PackedColorArray([Color(q.c, f * 0.7), Color(q.c, f * 0.7), Color(q.c, 0), Color(q.c, 0)]))
 
 
 func _draw_hud(n: Node2D) -> void:
 	var ps := active()
-	var wdt := 150.0
+	var wdt := 148.0
 	var x0 := (W - ps.size() * (wdt + 6.0) + 6.0) * 0.5
 	var i := 0
 	for p: Puff in ps:
-		var r := Rect2(x0 + i * (wdt + 6.0), 3, wdt, 18)
-		n.draw_rect(r, Color(0.05, 0.07, 0.16, 0.72))
-		n.draw_rect(Rect2(r.position, Vector2(3, 18)), p.color)
+		var r := Rect2(x0 + i * (wdt + 6.0), 4, wdt, 20)
 		var out: bool = mode == 0 and lives[p.slot] <= 0
-		Art.puff(n, r.position + Vector2(14, 16), p.color, 1, 0.0, 0.0, true, p.hat, p.feather,
-			0.35 if out else 1.0, 0.8)
-		Art.text(n, r.position + Vector2(26, 13), p.label, 10, Color(1, 1, 1, 0.5 if out else 1.0))
-		var s := ""
-		match mode:
-			0:
-				s = "x%d" % maxi(0, lives[p.slot])
-			3:
-				s = str(scores[p.slot])
-			_:
-				s = "%d/%d" % [scores[p.slot], goal]
-		Art.text(n, r.position + Vector2(0, 13), s, 10, p.color.lightened(0.4), HORIZONTAL_ALIGNMENT_RIGHT, wdt - 5.0)
+		var pop: float = _pop[p.slot]
+		_panel_box.border_color = p.color.lerp(Color.WHITE, pop * 0.7) if not out else Color("3a4270")
+		n.draw_style_box(_panel_box, r.grow(pop * 1.5))
+		Art.puff(n, r.position + Vector2(15, 17), p.color, 1, 0.0, 0.0, true, p.hat, p.feather,
+			0.35 if out else 1.0, 0.8, pop * 0.6, not p.alive)
+		Art.text(n, r.position + Vector2(28, 14), p.label, 10, Color(1, 1, 1, 0.45 if out else 1.0))
+		if mode == 0:
+			var left: int = maxi(0, lives[p.slot])
+			for l in mini(left, 5):
+				n.draw_circle(r.position + Vector2(wdt - 10 - l * 8, 10), 2.8 + (pop * 1.5 if l == left - 1 else 0.0),
+					p.color.lightened(0.25), true, -1.0, true)
+			if left > 5:
+				Art.text(n, r.position + Vector2(0, 14), "x%d" % left, 9, p.color.lightened(0.4),
+					HORIZONTAL_ALIGNMENT_RIGHT, wdt - 52.0)
+		else:
+			var s := str(scores[p.slot]) if mode == 3 else "%d/%d" % [scores[p.slot], goal]
+			Art.text(n, r.position + Vector2(0, 14 + pop), s, 10 + int(pop * 4.0), p.color.lightened(0.45),
+				HORIZONTAL_ALIGNMENT_RIGHT, wdt - 8.0)
 		i += 1
 	if mode == 3:
 		var tl := maxi(0, ceili(time_left))
-		Art.text(n, Vector2(0, 36), "%d:%02d" % [tl / 60, tl % 60], 14, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, W)
+		var hot := tl <= 10 and not over
+		Art.text(n, Vector2(0, 44), "%d:%02d" % [tl / 60, tl % 60], 16 + (int(fmod(clock, 1.0) < 0.2) * 2 if hot else 0),
+			Color("ff7a7a") if hot else Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, W)
 	if _banner_t > 0.0:
-		Art.text(n, Vector2(0, 70), _banner, 16, Color(1, 1, 1, clampf(_banner_t, 0.0, 1.0)),
-			HORIZONTAL_ALIGNMENT_CENTER, W)
+		var a := clampf(_banner_t, 0.0, 1.0)
+		var slide := (1.0 - smoothstep(2.0, 2.5, _banner_t)) * 1.0
+		Art.text(n, Vector2(0, 92.0 - 10.0 * slide), _banner, 18, Color(1, 1, 1, a * slide), HORIZONTAL_ALIGNMENT_CENTER, W)
 	if _touch_seen:
-		var c := Color(1, 1, 1, 0.16)
+		var c := Color(1, 1, 1, 0.14)
 		for b in [[38, "<"], [118, ">"], [515, "o"], [600, "^"]]:
-			n.draw_circle(Vector2(b[0], 318), 26, c)
-			Art.text(n, Vector2(b[0] - 20, 323), b[1], 14, Color(1, 1, 1, 0.5), HORIZONTAL_ALIGNMENT_CENTER, 40)
-		n.draw_rect(Rect2(612, 6, 4, 14), c)
-		n.draw_rect(Rect2(620, 6, 4, 14), c)
+			n.draw_circle(Vector2(b[0], 318), 26, c, true, -1.0, true)
+			n.draw_arc(Vector2(b[0], 318), 26, 0.0, TAU, 32, Color(1, 1, 1, 0.3), 1.0, true)
+			Art.text(n, Vector2(b[0] - 20, 323), b[1], 14, Color(1, 1, 1, 0.6), HORIZONTAL_ALIGNMENT_CENTER, 40)
+		n.draw_rect(Rect2(612, 8, 4, 14), c)
+		n.draw_rect(Rect2(620, 8, 4, 14), c)
