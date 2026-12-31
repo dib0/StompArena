@@ -25,22 +25,22 @@ const SPAWN := 115
 const THEMES := {
 	"moss": {"sky_a": Color("0d1b33"), "sky_b": Color("2f6f72"), "tile": Color("4d4136"),
 		"top": Color("8fdc4f"), "dark": Color("2b221c"), "deco": Color("163a44"), "glow": Color("b6ff7a"),
-		"orb": Vector2(0.76, 0.24), "stars": 1.0, "aurora": 0.35, "haze": 0.45, "amb": "fireflies"},
+		"orb": Vector2(0.76, 0.24), "stars": 1.0, "aurora": 0.35, "haze": 0.45, "amb": "fireflies", "style": 0, "tuft": true},
 	"frost": {"sky_a": Color("141c4d"), "sky_b": Color("6d9fd6"), "tile": Color("5d74a8"),
 		"top": Color("f2fbff"), "dark": Color("3a4a7c"), "deco": Color("3f5fa8"), "glow": Color("9be8ff"),
-		"orb": Vector2(0.25, 0.22), "stars": 1.0, "aurora": 0.9, "haze": 0.5, "amb": "snow"},
+		"orb": Vector2(0.25, 0.22), "stars": 1.0, "aurora": 0.9, "haze": 0.5, "amb": "snow", "style": 1, "tuft": false},
 	"ember": {"sky_a": Color("12070f"), "sky_b": Color("8a2a1e"), "tile": Color("3f3038"),
 		"top": Color("ff7a2e"), "dark": Color("21161c"), "deco": Color("3a1418"), "glow": Color("ffb347"),
-		"orb": Vector2(0.5, 0.62), "stars": 0.3, "aurora": 0.25, "haze": 0.7, "amb": "embers"},
+		"orb": Vector2(0.5, 0.62), "stars": 0.3, "aurora": 0.25, "haze": 0.7, "amb": "embers", "style": 2, "tuft": false},
 	"cloud": {"sky_a": Color("2f6fd6"), "sky_b": Color("ffd9b8"), "tile": Color("c9d6ec"),
 		"top": Color("ffffff"), "dark": Color("8fa3c7"), "deco": Color("f4b9a6"), "glow": Color("fff1c9"),
-		"orb": Vector2(0.7, 0.3), "stars": 0.0, "aurora": 0.5, "haze": 0.6, "amb": "motes"},
+		"orb": Vector2(0.7, 0.3), "stars": 0.0, "aurora": 0.5, "haze": 0.6, "amb": "motes", "style": 3, "tuft": false},
 	"ruin": {"sky_a": Color("2a1c4d"), "sky_b": Color("f08a4b"), "tile": Color("a37e52"),
 		"top": Color("f0d49a"), "dark": Color("6b4e30"), "deco": Color("7a3f5a"), "glow": Color("ffd38a"),
-		"orb": Vector2(0.3, 0.5), "stars": 0.6, "aurora": 0.3, "haze": 0.55, "amb": "motes"},
+		"orb": Vector2(0.3, 0.5), "stars": 0.6, "aurora": 0.3, "haze": 0.55, "amb": "motes", "style": 4, "tuft": true},
 	"neon": {"sky_a": Color("05061a"), "sky_b": Color("2a1560"), "tile": Color("1d2150"),
 		"top": Color("2ff3e0"), "dark": Color("0f1130"), "deco": Color("3a1f8a"), "glow": Color("ff4fd8"),
-		"orb": Vector2(0.5, 0.3), "stars": 1.0, "aurora": 0.8, "haze": 0.35, "amb": "rain"},
+		"orb": Vector2(0.5, 0.3), "stars": 1.0, "aurora": 0.8, "haze": 0.35, "amb": "rain", "style": 5, "tuft": false},
 }
 
 const LIST := [

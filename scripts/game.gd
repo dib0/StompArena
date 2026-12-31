@@ -67,6 +67,14 @@ var _shake := 0.0
 var _punch := 0.0
 var _freeze := 0
 var _pop := [0.0, 0.0, 0.0, 0.0]
+var _streak := [0, 0, 0, 0]
+var _trail := [[], [], [], []]
+var _tufts: Array = []
+var _call := ""          # a call-out across the screen, like DOUBLE STOMP
+var _call_t := 0.0
+var _call_col := Color.WHITE
+var _wave := -1.0
+var _wave_at := Vector2(0.5, 0.5)
 var _panel_box: StyleBoxFlat
 
 
@@ -101,6 +109,14 @@ func _ready() -> void:
 	for i in 46:
 		_amb.append({"x": randf() * W, "y": randf() * H, "s": randf() * 100.0, "z": randf_range(0.4, 1.0)})
 	_panel_box = Art.glass()
+	if th.tuft:
+		for ty in range(1, Cfg.ROWS):
+			for tx in Cfg.COLS:
+				if tile(tx, ty) == Arenas.SOLID and not is_solid(tile(tx, ty - 1)) and tile(tx, ty - 1) != Arenas.THORN:
+					for k in 2:
+						var h := absi((tx * 73856093) ^ (ty * 19349663) ^ (k * 83492791)) % 1000
+						if h % 3 != 0:
+							_tufts.append(Vector3(tx * T + 2.0 + h % 17, ty * T, 4.0 + h % 4))
 
 	add_child(Fx.sky(th))
 	_world = Node2D.new()
@@ -245,9 +261,17 @@ func _process(dt: float) -> void:
 	_punch = maxf(0.0, _punch - dt * 5.0)
 	for i in 4:
 		_pop[i] = maxf(0.0, _pop[i] - dt * 3.0)
+	_call_t = maxf(0.0, _call_t - dt)
+	if _wave >= 0.0:
+		_wave += dt * 2.4
+		if _wave > 1.0:
+			_wave = -1.0
 	_post.material.set_shader_parameter("punch", _punch)
-	# after the last knock-out the view leans in on the winner
-	var z := 1.0
+	_post.material.set_shader_parameter("wave", _wave)
+	_post.material.set_shader_parameter("wave_at", _wave_at)
+	# the view pulls back as the match opens, and after the last knock-out
+	# it leans in on the winner
+	var z := 1.0 + 0.22 * (1.0 - smoothstep(0.0, 2.0, tick_n / 60.0))
 	var focus := Vector2(W, H) * 0.5
 	if over:
 		z = 1.0 + 0.16 * smoothstep(0.0, 1.2, over_t)
@@ -273,6 +297,12 @@ func sim(dt: float) -> void:
 			continue
 		if p.landed:
 			dust(p.x, p.y, 5)
+			Sfx.play("land", 1.0, -9.0, p.x)
+		var tr: Array = _trail[p.slot]
+		if tick_n % 2 == 0:
+			tr.push_front(Vector2(p.x, p.y - 8.0))
+			if tr.size() > 9:
+				tr.pop_back()
 		if p.zoom > 0.0 and tick_n % 3 == 0:
 			_part(1, p.x, p.y - 8.0, 0.0, 0.0, 0.0, 0.25, Color(p.color, 0.45), 6.0)
 		if p.local:
@@ -285,6 +315,13 @@ func sim(dt: float) -> void:
 			p.step(dt, self)
 		else:
 			p.remote_step(dt)
+
+	# three, two, one
+	if tick_n in [1, 43, 85]:
+		Sfx.play("count", 1.0, -4.0)
+	elif tick_n == 127:
+		Sfx.play("go", 1.0, -2.0)
+		_punch = 0.6
 
 	for id in projs.keys():
 		var pr: Dictionary = projs[id]
@@ -805,10 +842,34 @@ func apply(e: Array) -> void:
 			_punch = 1.0
 			if not online:
 				_freeze = 3
+			_part(6, p.x, p.y, 0.0, -38.0, 0.0, 1.3, p.color, p.facing)
+			for i in 8:
+				var a := i * TAU / 8.0 + 0.3
+				_part(7, p.x, p.y - 8.0, cos(a) * 260.0, sin(a) * 260.0, 0.0, 0.16, Color.WHITE)
+			_wave = 0.0
+			_wave_at = Vector2(p.x / W, (p.y - 8.0) / H)
+			_trail[p.slot].clear()
+			_streak[p.slot] = 0
 			var by: Puff = _player(e[2])
-			if by != null and mode != 2:
-				popup(p.x, p.y - 22.0, "+1", by.color.lightened(0.3))
-			Sfx.play("stomp" if int(e[3]) == BY_STOMP else "out")
+			if by != null:
+				if mode != 2:
+					popup(p.x, p.y - 22.0, "+1", by.color.lightened(0.3))
+				var why := int(e[3])
+				if why != BY_STOMP:
+					popup(p.x, p.y - 36.0, ["", "", "SEED SHOT", "BLOCK BUMP", "THORN CAP"][clampi(why, 0, 4)],
+						Color("fff3c4"))
+				_streak[by.slot] += 1
+				var run: int = _streak[by.slot]
+				if run >= 2:
+					_call = ["DOUBLE STOMP", "TRIPLE STOMP", "UNSTOPPABLE", "LEGENDARY"][mini(run, 5) - 2]
+					_call_t = 1.6
+					_call_col = by.color
+					Sfx.play("streak", 0.9 + run * 0.08, -3.0)
+				elif kills == 1:
+					_call = "FIRST STOMP"
+					_call_t = 1.4
+					_call_col = by.color
+			Sfx.play("stomp" if int(e[3]) == BY_STOMP else "out", 1.0, -2.0, p.x)
 		"hop":
 			var p: Puff = _player(e[1])
 			if p != null:
@@ -1047,7 +1108,31 @@ func _wrapped(x: float, y: float, cb: Callable) -> void:
 			cb.call(Vector2(x + ox, y + oy))
 
 
+func _leader() -> int:
+	if mode == 0:
+		return -1
+	var top := 0
+	var who := -1
+	for p: Puff in active():
+		if scores[p.slot] > top:
+			top = scores[p.slot]
+			who = p.slot
+		elif scores[p.slot] == top:
+			who = -1
+	return who
+
+
 func _draw_fx(n: Node2D) -> void:
+	# grass that sways, and leans away from feet
+	for tf: Vector3 in _tufts:
+		var bend := sin(clock * 2.2 + tf.x * 0.13) * 2.0
+		for p: Puff in active():
+			if p.alive and absf(p.y - tf.y) < 3.0 and absf(p.x - tf.x) < 12.0:
+				bend += signf(tf.x - p.x + 0.01) * 4.0
+		n.draw_line(Vector2(tf.x, tf.y + 1.0), Vector2(tf.x + bend, tf.y - tf.z), th.top, 1.4, true)
+		n.draw_line(Vector2(tf.x + 2.0, tf.y + 1.0), Vector2(tf.x + 2.0 + bend * 0.7, tf.y - tf.z * 0.6),
+			th.top.darkened(0.2), 1.2, true)
+	var leader := _leader()
 	for id in items:
 		var it: Dictionary = items[id]
 		if it.t > 3.0 or fmod(clock, 0.2) < 0.12:
@@ -1094,9 +1179,19 @@ func _draw_fx(n: Node2D) -> void:
 			Art.puff(n, at, p.color, p.facing, p.walk, p.vy, p.ground, p.hat, p.feather, a, 1.0, p.squash,
 				p.blink < 0.0, look)
 			for i in p.ammo:
-				n.draw_circle(at + Vector2(-8 + i * 4, -26), 1.5, Color("ffd166"), true, -1.0, true))
+				n.draw_circle(at + Vector2(-8 + i * 4, -26), 1.5, Color("ffd166"), true, -1.0, true)
+			if p.slot == leader:
+				var cy := -21.0 - (5.0 if p.hat else 0.0) + sin(clock * 4.0) * 0.8
+				n.draw_colored_polygon(PackedVector2Array([at + Vector2(-5, cy), at + Vector2(-5, cy - 5),
+					at + Vector2(-2.5, cy - 2.5), at + Vector2(0, cy - 6.5), at + Vector2(2.5, cy - 2.5),
+					at + Vector2(5, cy - 5), at + Vector2(5, cy)]), Color("ffd447"))
+				n.draw_line(at + Vector2(-5, cy), at + Vector2(5, cy), Color("fff3c4"), 1.2))
 
 	for q: Dictionary in parts:
+		if int(q.k) == 6:      # what is left of a stomped puff drifts up and away
+			var f: float = clampf(q.t / q.t0, 0.0, 1.0)
+			Art.puff(n, Vector2(q.x + sin(q.t * 7.0) * 3.0, q.y), q.c.lerp(Color.WHITE, 0.6), int(q.e), 0.0, -200.0,
+				false, false, false, f * 0.55, 1.0, 0.0, true)
 		if int(q.k) == 4:
 			var f: float = clampf(q.t / q.t0, 0.0, 1.0)
 			var grow := 1.0 + 0.5 * smoothstep(0.75, 1.0, f)
@@ -1141,8 +1236,10 @@ func _draw_lights(n: Node2D) -> void:
 				Fx.light(n, mid + Vector2(0, -8), 20.0, Color(1.0, 0.25, 0.52, 0.3))
 			elif c == Arenas.THORN:
 				Fx.light(n, mid + Vector2(0, -2), 10.0, Color(1, 1, 1, 0.1))
-			elif c == Arenas.SOLID and (tx + ty) % 3 == 0 and not is_solid(tile(tx, ty - 1)):
-				Fx.light(n, mid + Vector2(0, -10), 26.0, Color(th.top, 0.09))
+			elif (c == Arenas.SOLID or c == Arenas.ONEWAY) and (tx + ty) % 2 == 0 and not is_solid(tile(tx, ty - 1)):
+				# a pulse of light runs along the tops
+				var run := maxf(0.0, sin(clock * 2.4 - tx * 0.45 + ty * 1.3))
+				Fx.light(n, mid + Vector2(0, -10), 24.0, Color(th.top, 0.05 + 0.13 * run * run))
 
 	for id in items:
 		var it: Dictionary = items[id]
@@ -1164,6 +1261,14 @@ func _draw_lights(n: Node2D) -> void:
 	for p: Puff in active():
 		if not p.alive:
 			continue
+		# a ribbon of light behind anyone who moves fast
+		var tr: Array = _trail[p.slot]
+		var fast := clampf((Vector2(p.vx, p.vy).length() - 90.0) / 200.0, 0.0, 1.0)
+		if fast > 0.0:
+			for i in range(1, tr.size()):
+				if tr[i].distance_to(tr[i - 1]) < 60.0:
+					var f := 1.0 - float(i) / tr.size()
+					n.draw_line(tr[i - 1], tr[i], Color(p.color, f * 0.5 * fast), 2.0 + 9.0 * f, true)
 		_wrapped(p.x, p.y, func(at: Vector2) -> void:
 			Fx.light(n, at + Vector2(0, -8), 26.0, Color(p.color, 0.22))
 			if p.zoom > 0.0:
@@ -1182,6 +1287,8 @@ func _draw_lights(n: Node2D) -> void:
 				var r: float = q.e * (1.0 - f * f)
 				n.draw_arc(at, r, 0.0, TAU, 32, Color(q.c, f * 0.9), 1.0 + 2.5 * f, true)
 				Fx.light(n, at, r * 1.4, Color(q.c, f * 0.35))
+			7:
+				n.draw_line(at, at - Vector2(q.vx, q.vy) * 0.05, Color(1, 1, 1, f), 2.5, true)
 			5:
 				var wd2 := 14.0 * f
 				n.draw_polygon(PackedVector2Array([at + Vector2(-wd2, 0), at + Vector2(wd2, 0),
@@ -1221,10 +1328,24 @@ func _draw_hud(n: Node2D) -> void:
 		var hot := tl <= 10 and not over
 		Art.text(n, Vector2(0, 44), "%d:%02d" % [tl / 60, tl % 60], 16 + (int(fmod(clock, 1.0) < 0.2) * 2 if hot else 0),
 			Color("ff7a7a") if hot else Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, W)
+	var ct := tick_n / 60.0
+	if ct < 2.9 and not over:
+		var step := int(ct / 0.7)
+		var f := fmod(ct, 0.7) / 0.7 if step < 3 else (ct - 2.1) / 0.8
+		var txt: String = ["3", "2", "1", "STOMP!"][mini(step, 3)]
+		var size := int(lerpf(96.0, 60.0, smoothstep(0.0, 0.35, f))) if step < 3 else int(lerpf(40.0, 64.0, smoothstep(0.0, 0.2, f)))
+		var col: Color = Cfg.COLORS[step % 4].lightened(0.35) if step < 3 else Color("fff3c4")
+		Art.text(n, Vector2(0, 180.0 + size * 0.35), txt, size, Color(col, 1.0 - smoothstep(0.6, 1.0, f)),
+			HORIZONTAL_ALIGNMENT_CENTER, W)
+	if _call_t > 0.0:
+		var f := 1.0 - _call_t / 1.6
+		var size := int(lerpf(46.0, 28.0, smoothstep(0.0, 0.12, f)))
+		Art.text(n, Vector2(0, 128.0), _call, size, Color(_call_col.lightened(0.45), smoothstep(0.0, 0.3, _call_t)),
+			HORIZONTAL_ALIGNMENT_CENTER, W)
 	if _banner_t > 0.0:
 		var a := clampf(_banner_t, 0.0, 1.0)
 		var slide := (1.0 - smoothstep(2.0, 2.5, _banner_t)) * 1.0
-		Art.text(n, Vector2(0, 92.0 - 10.0 * slide), _banner, 18, Color(1, 1, 1, a * slide), HORIZONTAL_ALIGNMENT_CENTER, W)
+		Art.text(n, Vector2(0, 78.0 - 10.0 * slide), _banner, 18, Color(1, 1, 1, a * slide), HORIZONTAL_ALIGNMENT_CENTER, W)
 	if _touch_seen:
 		var c := Color(1, 1, 1, 0.14)
 		for b in [[38, "<"], [118, ">"], [515, "o"], [600, "^"]]:

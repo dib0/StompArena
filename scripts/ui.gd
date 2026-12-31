@@ -74,6 +74,34 @@ func _draw_decor() -> void:
 		Art.puff(_decor, Vector2(d.x, d.y), Cfg.COLORS[d.c], 1 if d.vx > 0 else -1, _t * 7.0 + d.p,
 			sin(_t * 0.8 + d.p) * 200.0, false, false, d.c == 3, 0.5, d.s, 0.0, fmod(_t + d.p, 3.5) < 0.12)
 	_decor.draw_rect(Rect2(0, 0, 640, 360), Color(0.02, 0.02, 0.1, 0.38))
+	if screen == "menu":
+		_draw_title()
+
+
+## The name of the game, letter by letter: each one bobs on a wave and the
+## colours run through it. A puff hops along the top.
+func _draw_title() -> void:
+	var txt := "STOMP ARENA"
+	var f := Art.font()
+	var size := 50
+	var total := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var x := 320.0 - total * 0.5
+	var hop_i := int(_t * 2.5) % txt.length()
+	for i in txt.length():
+		var ch := txt[i]
+		var w := f.get_string_size(ch, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+		var y := 92.0 - absf(sin(_t * 2.2 - i * 0.45)) * 5.0
+		var landed := 1.0 - clampf(fmod(_t * 2.5, 1.0) * 3.0, 0.0, 1.0) if i == hop_i else 0.0
+		y += landed * 3.0
+		var col := Color("2ff3e0").lerp(Color("ff4fd8"), 0.5 + 0.5 * sin(_t * 1.3 + i * 0.5))
+		_decor.draw_string_outline(f, Vector2(x, y + 3.0), ch, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 10, Color(0.03, 0.03, 0.15, 0.9))
+		_decor.draw_string_outline(f, Vector2(x, y), ch, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 6, col.darkened(0.45))
+		_decor.draw_string(f, Vector2(x, y), ch, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col.lerp(Color.WHITE, 0.72))
+		if i == hop_i and ch != " ":
+			var up := sin(fmod(_t * 2.5, 1.0) * PI)
+			Art.puff(_decor, Vector2(x + w * 0.5, y - 36.0 - up * 16.0), Cfg.COLORS[1], 1, 0.0, cos(fmod(_t * 2.5, 1.0) * PI) * -300.0,
+				false, false, false, 1.0, 1.3)
+		x += w
 
 
 func _draw_lights() -> void:
@@ -193,12 +221,7 @@ func _preview(box: Container) -> void:
 # ---------------------------------------------------------------- screens
 
 func _screen_menu(box: VBoxContainer) -> void:
-	var title := _label(box, "STOMP ARENA", 46, Color("eafffb"))
-	title.add_theme_color_override("font_outline_color", Color("12a89c"))
-	title.add_theme_constant_override("outline_size", 6)
-	title.add_theme_color_override("font_shadow_color", Color(1.0, 0.31, 0.85, 0.55))
-	title.add_theme_constant_override("shadow_offset_y", 3)
-	title.add_theme_constant_override("shadow_outline_size", 8)
+	box.add_child(_gap(58))        # the title is drawn by _draw_title
 	_label(box, "a stomp arena for one to four puffs", 11, Color("9aa6d6"))
 	box.add_child(_gap(8))
 	_button(box, "local", "Local match", func() -> void: show_screen("setup"))

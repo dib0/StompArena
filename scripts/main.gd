@@ -43,7 +43,11 @@ func _ready() -> void:
 
 ## Test hook: saves a picture of the screen after a few seconds and quits.
 func _shot(path: String) -> void:
-	await get_tree().create_timer(4.0).timeout
+	var wait := 4.0
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--wait="):
+			wait = float(arg.trim_prefix("--wait="))
+	await get_tree().create_timer(wait).timeout
 	get_viewport().get_texture().get_image().save_png(path)
 	get_tree().quit()
 
@@ -62,8 +66,11 @@ func _demo() -> void:
 	for i in 4:
 		slots.append({"kind": Cfg.BOT, "dev": 0, "name": Cfg.COLOR_NAMES[i], "peer": 0})
 	var a := _url_param("demo")
-	start_match({"arena": (int(a) if a.is_valid_int() else randi()) % Arenas.LIST.size(), "mode": 2,
-		"goal": 20, "slots": slots})
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--arena="):
+			a = arg.trim_prefix("--arena=")
+	start_match({"arena": (int(a) if a.is_valid_int() else randi()) % Arenas.LIST.size(), "mode": 1,
+		"goal": 20, "skill": Cfg.difficulty, "slots": slots})
 
 
 func start_match(cfg: Dictionary, online := false) -> void:

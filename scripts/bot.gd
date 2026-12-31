@@ -7,7 +7,7 @@ extends RefCounted
 ##   3. follow a route (see nav.gd) to its goal: a gem, a power-up or an opponent
 ##   4. without a route, simply head for the goal
 ##
-## Skill 0 (easy) skips 1 and 3, hesitates and daydreams. Skill 1 (normal)
+## Skill 0 (easy) skips 1, forgets the route half the time, hesitates and daydreams. Skill 1 (normal)
 ## does everything with a slower eye. Skill 2 (hard) also leads its target,
 ## goes for power-ups, bumps blocks under your feet and avoids thorn caps.
 
@@ -23,12 +23,13 @@ static func think(p: Puff, g) -> void:
 		b.erase("air")
 		b["hold"] = 0
 
-	if skill == 0:
+	# easy bots daydream often, normal ones now and then, hard ones never
+	if skill < 2:
 		if b.get("idle", 0) > 0:
 			b["idle"] -= 1
 			return
-		if p.ground and randf() < 0.006:
-			b["idle"] = 20 + randi() % 50
+		if p.ground and randf() < (0.006 if skill == 0 else 0.003):
+			b["idle"] = (20 + randi() % 50) if skill == 0 else (12 + randi() % 20)
 
 	var foe := _pick_foe(p, g, skill)
 	var goal := _goal(p, g, foe, skill)
@@ -37,7 +38,15 @@ static func think(p: Puff, g) -> void:
 		return
 	if foe != null and not b.get("roam", false) and _attack(p, g, foe, skill):
 		return
-	if skill > 0 and _travel(p, g, goal, skill):
+	# an easy bot only remembers the way some of the time
+	var knows_way := true
+	if skill == 0:
+		b["way_t"] = b.get("way_t", 0) - 1
+		if b["way_t"] <= 0:
+			b["way_t"] = 180
+			b["way"] = randf() < 0.5
+		knows_way = b["way"]
+	if knows_way and _travel(p, g, goal, skill):
 		return
 	_head_for(p, g, goal, skill)
 
