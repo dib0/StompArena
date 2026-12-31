@@ -232,6 +232,7 @@ static func grid(ci: CanvasItem, tiles: PackedByteArray, th: Dictionary, s := 20
 					if not dn:
 						ci.draw_rect(Rect2(o + Vector2(2 * k if not lf else 0.0, s - 3 * k),
 							Vector2(s - (2 * k if not lf else 0.0) - (2 * k if not rt else 0.0), 3 * k)), Color(deep, 0.8))
+					_ornament(ci, int(th.style), o, s, k, h, up, dn, ice, th)
 					if not up:
 						var x0 := 3.0 * k if not lf else 0.0
 						var x1 := s - (3.0 * k if not rt else 0.0)
@@ -245,7 +246,7 @@ static func grid(ci: CanvasItem, tiles: PackedByteArray, th: Dictionary, s := 20
 					var r: bool = at.call(tx + 1, ty) == Arenas.ONEWAY or rt
 					var x0 := 0.0 if l else 1.5 * k
 					var x1 := s if r else s - 1.5 * k
-					ci.draw_rect(Rect2(o + Vector2(x0, 0), Vector2(x1 - x0, 5 * k)), th.top.darkened(0.3))
+					ci.draw_rect(Rect2(o + Vector2(x0, 0), Vector2(x1 - x0, 5 * k)), th.top.lerp(th.dark, 0.65))
 					ci.draw_rect(Rect2(o + Vector2(x0, 0), Vector2(x1 - x0, 2.2 * k)), th.top)
 					ci.draw_rect(Rect2(o + Vector2(x0, 0), Vector2(x1 - x0, 0.9 * k)), th.top.lightened(0.5))
 					if tx % 2 == 0:
@@ -289,6 +290,56 @@ static func grid(ci: CanvasItem, tiles: PackedByteArray, th: Dictionary, s := 20
 					ci.draw_polyline(PackedVector2Array([o + Vector2(4, 2) * k, o + Vector2(9, 8) * k,
 						o + Vector2(6, 12) * k, o + Vector2(11, 18) * k]), th.dark, k, true)
 					ci.draw_line(o + Vector2(9, 8) * k, o + Vector2(15, 6) * k, th.dark, k, true)
+
+
+## What makes a block belong to its arena: vines, icicles, glowing cracks,
+## cloud fluff, masonry or circuit lines.
+static func _ornament(ci: CanvasItem, style: int, o: Vector2, s: float, k: float, h: int, up: bool, dn: bool,
+		ice: bool, th: Dictionary) -> void:
+	match style:
+		0:      # forest: vines hang from the underside
+			if not dn:
+				for i in 2:
+					var vx := (3 + (h >> i) % 14) * k
+					var ln := (4 + (h >> (i + 2)) % 8) * k
+					ci.draw_line(o + Vector2(vx, s - k), o + Vector2(vx + k, s + ln), th.top.darkened(0.35), 1.2 * k, true)
+					ci.draw_circle(o + Vector2(vx + k, s + ln), 1.6 * k, th.top.darkened(0.1), true, -1.0, true)
+					ci.draw_circle(o + Vector2(vx - k * 0.5, s + ln * 0.5), 1.3 * k, th.top.darkened(0.25), true, -1.0, true)
+		1:      # ice: icicles
+			if not dn:
+				for i in 3:
+					var ix := (1.5 + i * 6.0 + (h >> i) % 3) * k
+					var ln := (3 + (h >> (i * 2)) % 8) * k
+					ci.draw_polygon(PackedVector2Array([o + Vector2(ix, s - k), o + Vector2(ix + 4.0 * k, s - k),
+						o + Vector2(ix + 2.0 * k, s + ln)]),
+						PackedColorArray([Color("cfeaff"), Color("8fc4f0"), Color(1, 1, 1, 0.9)]))
+		2:      # volcano: cracks that glow
+			var hot := Color("ff8a2a")
+			ci.draw_polyline(PackedVector2Array([o + Vector2(2 + h % 6, 7) * k, o + Vector2(8 + h % 4, 11) * k,
+				o + Vector2(12 + h % 5, 9) * k, o + Vector2(17, 14 + h % 3) * k]), Color(hot, 0.85), 1.1 * k, true)
+			if not dn and h % 2 == 0:
+				ci.draw_rect(Rect2(o + Vector2(5 + h % 9, s / k - 1) * k, Vector2(2, 3 + h % 4) * k), hot)
+		3:      # clouds: soft bumps on top, a grey belly
+			if not up:
+				for i in 3:
+					ci.draw_circle(o + Vector2(3.5 + i * 6.5, 1.0) * k, (3.6 + (h >> i) % 2) * k, Color.WHITE, true, -1.0, true)
+			if not dn:
+				for i in 2:
+					ci.draw_circle(o + Vector2(5 + i * 9, 19.0) * k, 3.2 * k, Color(th.dark, 0.9), true, -1.0, true)
+		4:      # ruins: masonry joints
+			var joint := Color(th.dark, 0.55)
+			ci.draw_line(o + Vector2(0, 11) * k, o + Vector2(20, 11) * k, joint, k)
+			ci.draw_line(o + Vector2(6 + h % 8, 5) * k, o + Vector2(6 + h % 8, 11) * k, joint, k)
+			ci.draw_line(o + Vector2(3 + (h >> 2) % 12, 11) * k, o + Vector2(3 + (h >> 2) % 12, 17) * k, joint, k)
+			if not up and h % 4 == 0:      # a chipped corner
+				ci.draw_colored_polygon(PackedVector2Array([o + Vector2(13, 4.5) * k, o + Vector2(17, 4.5) * k,
+					o + Vector2(15, 8) * k]), th.dark)
+		5:      # city: circuit lines
+			var a: Color = th.top if h % 2 == 0 else th.glow
+			ci.draw_polyline(PackedVector2Array([o + Vector2(3, 9) * k, o + Vector2(9, 9) * k, o + Vector2(12, 13) * k,
+				o + Vector2(17, 13) * k]), Color(a, 0.8), k, true)
+			ci.draw_circle(o + Vector2(3, 9) * k, 1.3 * k, a, true, -1.0, true)
+			ci.draw_circle(o + Vector2(17, 13) * k, 1.3 * k, a, true, -1.0, true)
 
 
 static func _box(bg: Color, border: Color, bw := 1, radius := 7) -> StyleBoxFlat:

@@ -26,9 +26,9 @@ const MODES := [
 ## Input devices a local human can use. -1 means "anything" (online play).
 const DEVICES := ["WASD", "Arrows", "IJKL", "Gamepad 1", "Gamepad 2", "Gamepad 3", "Gamepad 4"]
 const DEVICE_HELP := [
-	"A/D move, W jump, S down, F throw",
-	"Arrows move, Up jump, Down, / throw",
-	"J/L move, I jump, K down, O throw",
+	"A/D move, W jump, S down, F throws seeds",
+	"Arrows move, Up jump, / or Shift throws seeds",
+	"J/L move, I jump, K down, O throws seeds",
 	"Stick or d-pad, A jump, X throw", "Stick or d-pad, A jump, X throw",
 	"Stick or d-pad, A jump, X throw", "Stick or d-pad, A jump, X throw",
 ]

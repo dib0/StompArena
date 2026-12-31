@@ -98,9 +98,9 @@ void fragment() {
 			float c = fbm(vec2(p.x * (1.2 + fi * 0.7) + TIME * 0.015 * (fi + 1.0) + fi * 9.0, fi * 3.0));
 			float top = 0.42 + fi * 0.15 - c * 0.32;
 			float m = smoothstep(top - 0.01, top + 0.02, uv.y);
-			vec3 cc = mix(vec3(1.0), sky_b, clamp((uv.y - top) * 2.2, 0.0, 1.0) * 0.8);
-			cc = mix(cc, ridge, 0.12 + fi * 0.06);
-			cc += glow * 0.25 * smoothstep(0.05, 0.0, uv.y - top);
+			vec3 cc = mix(vec3(0.98, 0.86, 0.84), sky_b, clamp((uv.y - top) * 2.6, 0.0, 1.0) * 0.9);
+			cc = mix(cc, ridge, 0.28 + fi * 0.1) * (0.8 - fi * 0.04);
+			cc += glow * 0.3 * smoothstep(0.035, 0.0, uv.y - top);
 			col = mix(col, cc, m * (0.75 + fi * 0.08));
 		}
 		ridge_y = 3.0;
@@ -192,6 +192,9 @@ uniform sampler2D screen : hint_screen_texture, filter_linear_mipmap;
 uniform float punch = 0.0;
 uniform vec2 wave_at = vec2(0.5, 0.5);
 uniform float wave = -1.0;      // 0..1 while a shockwave runs
+uniform vec2 orb = vec2(0.5, 0.3);          // where the sun or moon is
+uniform vec3 ray_color = vec3(0.0);
+uniform float bright = 1.0;                 // lower in arenas with a light sky
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 
@@ -214,7 +217,16 @@ void fragment() {
 	// bloom: bright parts of the blurred picture spill over
 	vec3 soft = textureLod(screen, uv, 2.5).rgb * 0.5 + textureLod(screen, uv, 4.0).rgb * 0.3
 		+ textureLod(screen, uv, 5.5).rgb * 0.2;
-	col += max(soft - 0.42, 0.0) * 0.75;
+	col += max(soft - mix(0.62, 0.42, bright), 0.0) * 0.75 * bright;
+	// shafts of light from the sun or moon: bright sky leaks towards the
+	// viewer, and platforms in the way cast long shadows into it
+	vec2 to_orb = orb - uv;
+	float shafts = 0.0;
+	for (int i = 1; i <= 10; i++) {
+		vec3 smp = textureLod(screen, uv + to_orb * (float(i) / 10.0) * 0.85, 3.0).rgb;
+		shafts += max(dot(smp, vec3(0.3333)) - 0.55, 0.0) * (1.0 - float(i) / 14.0);
+	}
+	col += ray_color * shafts * 0.085 * bright;
 	col = mix(col, col * col * (3.0 - 2.0 * col), 0.25);
 	col *= 1.0 - r2 * 0.62;
 	col += punch * 0.05;

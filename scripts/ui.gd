@@ -353,7 +353,7 @@ func _screen_how(box: VBoxContainer) -> void:
 	grid.add_theme_constant_override("h_separation", 10)
 	box.add_child(grid)
 	var rows := [
-		[0, "Seeds: five shots to throw at others"],
+		[0, "Seeds: five shots to throw. The throw key only works while you have these"],
 		[1, "Feather: one extra jump in the air"],
 		[2, "Thorn cap: the next puff that stomps you is out instead"],
 		[3, "Zoom: run faster for ten seconds"],
@@ -368,7 +368,7 @@ func _screen_how(box: VBoxContainer) -> void:
 		l.text = r[1]
 		l.add_theme_font_size_override("font_size", 10)
 		grid.add_child(l)
-	_label(box, "Keyboard: WASD + F  /  Arrows + slash  /  IJKL + O.   Gamepad: stick, A, X.\n" +
+	_label(box, "Keyboard: WASD + F  /  Arrows + slash or Shift  /  IJKL + O.   Gamepad: stick, A, X.\n" +
 		"Esc pauses. Touch screens get on-screen buttons.", 10, Color("9aa6d6"))
 	_button(box, "back", "Back", func() -> void: show_screen("menu"))
 

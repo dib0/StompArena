@@ -231,6 +231,12 @@ func popup(x: float, y: float, txt: String, col: Color) -> void:
 	_part(4, x, y, 0.0, -34.0, 0.0, 0.9, col, txt)
 
 
+## Tells a player why the throw button did nothing.
+func no_seeds(p: Puff) -> void:
+	popup(p.x, p.y - 26.0, "no seeds - hit a crate", Color("ffd166"))
+	Sfx.play("bump", 0.6, -10.0, p.x)
+
+
 func shake(amount: float) -> void:
 	_shake = maxf(_shake, amount)
 
@@ -269,6 +275,9 @@ func _process(dt: float) -> void:
 	_post.material.set_shader_parameter("punch", _punch)
 	_post.material.set_shader_parameter("wave", _wave)
 	_post.material.set_shader_parameter("wave_at", _wave_at)
+	_post.material.set_shader_parameter("orb", th.orb)
+	_post.material.set_shader_parameter("ray_color", Vector3(th.glow.r, th.glow.g, th.glow.b))
+	_post.material.set_shader_parameter("bright", clampf(1.25 - th.sky_b.get_luminance() * 1.6, 0.25, 1.0))
 	# the view pulls back as the match opens, and after the last knock-out
 	# it leans in on the winner
 	var z := 1.0 + 0.22 * (1.0 - smoothstep(0.0, 2.0, tick_n / 60.0))
@@ -512,7 +521,8 @@ func _read_dev(p: Puff, d: int) -> void:
 			p.in_r = p.in_r or _key(KEY_RIGHT)
 			p.in_j = p.in_j or _key(KEY_UP)
 			p.in_d = p.in_d or _key(KEY_DOWN)
-			p.in_a = p.in_a or _key(KEY_SLASH) or _key(KEY_PERIOD)
+			p.in_a = p.in_a or _key(KEY_SLASH) or _key(KEY_PERIOD) or _key(KEY_COMMA) or _key(KEY_SHIFT) \
+				or _key(KEY_CTRL) or _key(KEY_ENTER) or _key(KEY_KP_0)
 		2:
 			p.in_l = p.in_l or _key(KEY_J)
 			p.in_r = p.in_r or _key(KEY_L)
@@ -1241,9 +1251,27 @@ func _draw_lights(n: Node2D) -> void:
 				var run := maxf(0.0, sin(clock * 2.4 - tx * 0.45 + ty * 1.3))
 				Fx.light(n, mid + Vector2(0, -10), 24.0, Color(th.top, 0.05 + 0.13 * run * run))
 
+	# big soft blobs of light far in front, for depth
+	for i in 7:
+		var a: Dictionary = _amb[i]
+		var bp := Vector2(fposmod(a.x + clock * 5.0 * a.z, W + 160.0) - 80.0, a.y + sin(clock * 0.3 + a.s) * 20.0)
+		Fx.light(n, bp, 50.0 + 40.0 * a.z, Color(glow, 0.045))
+
+	# the winner stands in a spotlight
+	if over and winner >= 0 and players[winner] != null and players[winner].alive:
+		var wp := Vector2(players[winner].x, players[winner].y)
+		var k := smoothstep(0.0, 0.8, over_t)
+		var gold := Color(1.0, 0.86, 0.45)
+		n.draw_polygon(PackedVector2Array([wp + Vector2(-22, 0), wp + Vector2(22, 0), wp + Vector2(70, -H), wp + Vector2(-70, -H)]),
+			PackedColorArray([Color(gold, 0.42 * k), Color(gold, 0.42 * k), Color(gold, 0.0), Color(gold, 0.0)]))
+		Fx.light(n, wp + Vector2(0, -8), 60.0, Color(gold, 0.5 * k))
+
 	for id in items:
 		var it: Dictionary = items[id]
 		Fx.light(n, Vector2(it.x, it.y), 24.0, Color(Art.POWER_COLORS[it.k], 0.4))
+		for s in 3:      # sparkles circle a power-up
+			var sa: float = clock * 2.5 + s * TAU / 3.0 + float(id)
+			Fx.light(n, Vector2(it.x, it.y) + Vector2(cos(sa) * 11.0, sin(sa) * 5.0), 3.5, Color(1, 1, 1, 0.7))
 	for id in gems:
 		var ge: Dictionary = gems[id]
 		Fx.light(n, Vector2(ge.x, ge.y), 18.0, Color(1.0, 0.36, 0.56, 0.45))

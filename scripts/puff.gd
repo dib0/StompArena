@@ -160,7 +160,10 @@ func step(dt: float, g) -> void:
 		vy = -130.0
 	vy = minf(vy + GRAV * dt, MAX_FALL)
 
-	if ap and ammo > 0 and throw_cd <= 0.0 and not ghost:
+	if ap and ammo == 0 and throw_cd <= 0.0 and not ghost and not bot and not Cfg.autoplay:
+		throw_cd = 1.2
+		g.no_seeds(self)
+	elif ap and ammo > 0 and throw_cd <= 0.0 and not ghost:
 		throw_cd = 0.35
 		g.request(["throw", slot, snappedf(x + facing * 9.0, 0.1), snappedf(y - 9.0, 0.1), facing])
 

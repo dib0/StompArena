@@ -24,11 +24,13 @@ Open the folder in Godot 4.6 and press F5, or use the web build (see below).
 | Player | Move | Jump | Down | Throw |
 | --- | --- | --- | --- | --- |
 | WASD | A / D | W or Space | S | F or Q |
-| Arrows | Left / Right | Up | Down | / or . |
+| Arrows | Left / Right | Up | Down | / . , Shift, Ctrl or Enter |
 | IJKL | J / L | I | K | O or U |
 | Gamepad | stick or d-pad | A | down | X or B |
 
-Esc pauses. Touch screens get on-screen buttons.
+Throwing only works while you carry seeds from a crate (the dots above your
+puff); without them the game tells you so. Esc pauses. Touch screens get
+on-screen buttons.
 
 Modes: Last Puff Standing (lives), Stomp Race, Gem Grab and Time Attack.
 Empty seats can be filled with computer players, set to Easy, Normal or Hard:

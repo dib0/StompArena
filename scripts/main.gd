@@ -161,6 +161,24 @@ func _selftest() -> void:
 			if not g.over:
 				fails += 1
 			g.free()
+	# pressing throw with seeds must put a seed in the air
+	var tg: Node2D = GameScript.new()
+	tg.cfg = {"arena": 0, "mode": 1, "goal": 5, "skill": 1, "slots": [
+		{"kind": Cfg.HUMAN, "dev": 1, "name": "A", "peer": 0}, {"kind": Cfg.HUMAN, "dev": 0, "name": "B", "peer": 0},
+		{"kind": Cfg.OFF, "dev": 0, "name": "", "peer": 0}, {"kind": Cfg.OFF, "dev": 0, "name": "", "peer": 0}]}
+	tg.set_physics_process(false)
+	add_child(tg)
+	for i in 200:
+		tg.sim(1.0 / 60.0)
+	var tp: Puff = tg.players[0]
+	tp.ammo = 5
+	tp.in_a = true
+	tp.step(1.0 / 60.0, tg)
+	var thrown: bool = tg.projs.size() == 1 and tp.ammo == 4
+	print("throw: %s" % ("ok" if thrown else "NO SEED CAME OUT (alive=%s projs=%d)" % [tp.alive, tg.projs.size()]))
+	if not thrown:
+		fails += 1
+	tg.free()
 	print("SELFTEST %s" % ("OK" if fails == 0 else "FAILED (%d)" % fails))
 	get_tree().quit(0 if fails == 0 else 1)
 
