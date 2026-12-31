@@ -1,56 +1,85 @@
 extends Node
-## Sound effects and music. The audio is raw PCM made by tools/make_audio.py.
+## Sound effects and music, all synthesised by tools/make_audio.py.
+## Effects are raw stereo PCM, music is Ogg Vorbis; both are loaded as plain
+## bytes so Godot's importer is not involved.
 
-const RATE := 22050
-const NAMES := ["jump", "stomp", "out", "pickup", "bump", "throw", "gem", "bounce", "crack", "spawn",
-	"blip", "win", "battle", "menu"]
-const LOOPS := ["battle", "menu"]
+const RATE := 44100
+const EFFECTS := ["jump", "stomp", "out", "pickup", "bump", "throw", "gem", "bounce", "crack", "spawn",
+	"blip", "win"]
+const TRACKS := ["battle", "menu"]
 
 var _streams := {}
 var _voices: Array = []
 var _next := 0
 var _music: AudioStreamPlayer
 var _track := ""
+var _bus := 0
+var _muffle: AudioEffectLowPassFilter
+var _muffled := false
+var _tense := false
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	for n in NAMES:
+	for n in EFFECTS:
 		var bytes := FileAccess.get_file_as_bytes("res://assets/audio/%s.pcm" % n)
 		if bytes.is_empty():
 			continue
 		var s := AudioStreamWAV.new()
 		s.format = AudioStreamWAV.FORMAT_16_BITS
 		s.mix_rate = RATE
-		s.stereo = false
+		s.stereo = true
 		s.data = bytes
-		if n in LOOPS:
-			s.loop_mode = AudioStreamWAV.LOOP_FORWARD
-			s.loop_begin = 0
-			s.loop_end = bytes.size() / 2
 		_streams[n] = s
-	for i in 8:
+	for n in TRACKS:
+		var bytes := FileAccess.get_file_as_bytes("res://assets/audio/%s.mus" % n)
+		if bytes.is_empty():
+			continue
+		var o := AudioStreamOggVorbis.load_from_buffer(bytes)
+		if o != null:
+			o.loop = true
+			_streams[n] = o
+
+	# music has its own bus so it can be muffled while the game is paused
+	_bus = AudioServer.bus_count
+	AudioServer.add_bus(_bus)
+	AudioServer.set_bus_name(_bus, "Music")
+	AudioServer.set_bus_send(_bus, "Master")
+	_muffle = AudioEffectLowPassFilter.new()
+	_muffle.cutoff_hz = 20000.0
+	AudioServer.add_bus_effect(_bus, _muffle)
+
+	for i in 10:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
 		_voices.append(p)
 	_music = AudioStreamPlayer.new()
-	_music.volume_db = -9.0
+	_music.bus = "Music"
+	_music.volume_db = -7.0
 	add_child(_music)
 
 
-func play(n: String, pitch := 1.0) -> void:
+func _process(dt: float) -> void:
+	var want := 600.0 if _muffled else 20000.0
+	_muffle.cutoff_hz = lerpf(_muffle.cutoff_hz, want, minf(1.0, dt * 8.0))
+	_music.pitch_scale = lerpf(_music.pitch_scale, 1.07 if _tense else 1.0, minf(1.0, dt * 2.0))
+
+
+func play(n: String, pitch := 1.0, volume_db := -3.0) -> void:
 	if not Cfg.sfx_on or not _streams.has(n):
 		return
 	var p: AudioStreamPlayer = _voices[_next]
 	_next = (_next + 1) % _voices.size()
 	p.stream = _streams[n]
-	p.pitch_scale = pitch
-	p.volume_db = -4.0
+	p.pitch_scale = pitch * randf_range(0.96, 1.04)
+	p.volume_db = volume_db
 	p.play()
 
 
 func music(n: String) -> void:
 	_track = n
+	_tense = false
+	_muffled = false
 	if not Cfg.music_on or not _streams.has(n):
 		_music.stop()
 		return
@@ -58,6 +87,16 @@ func music(n: String) -> void:
 		return
 	_music.stream = _streams[n]
 	_music.play()
+
+
+## Dulls the music, for the pause menu.
+func muffle(on: bool) -> void:
+	_muffled = on
+
+
+## Speeds the music up a touch when a match is about to be decided.
+func tension(on: bool) -> void:
+	_tense = on
 
 
 ## Call after the music setting changed.
