@@ -15,6 +15,7 @@ var room_slots: Array = []
 var _copied := ""
 
 
+var _quiet := 0.0        # no focus tick right after a screen is built
 var _content: Control
 var _decor: Control
 var _lights: Control
@@ -59,6 +60,7 @@ func refresh() -> void:
 
 
 func _process(dt: float) -> void:
+	_quiet = maxf(0.0, _quiet - dt)
 	if not visible:
 		return
 	_t += dt
@@ -72,7 +74,8 @@ func _process(dt: float) -> void:
 func _draw_decor() -> void:
 	for d: Dictionary in _drift:
 		Art.puff(_decor, Vector2(d.x, d.y), Cfg.COLORS[d.c], 1 if d.vx > 0 else -1, _t * 7.0 + d.p,
-			sin(_t * 0.8 + d.p) * 200.0, false, false, d.c == 3, 0.5, d.s, 0.0, fmod(_t + d.p, 3.5) < 0.12)
+			sin(_t * 0.8 + d.p) * 200.0, false, false, false, 0.55, d.s, 0.0, fmod(_t + d.p, 3.5) < 0.12,
+			Vector2.ZERO, d.c, 1 if fmod(_t * 0.3 + d.p, 4.0) < 1.0 else 0)
 	_decor.draw_rect(Rect2(0, 0, 640, 360), Color(0.02, 0.02, 0.1, 0.38))
 	if screen == "menu":
 		_draw_title()
@@ -100,7 +103,7 @@ func _draw_title() -> void:
 		if i == hop_i and ch != " ":
 			var up := sin(fmod(_t * 2.5, 1.0) * PI)
 			Art.puff(_decor, Vector2(x + w * 0.5, y - 36.0 - up * 16.0), Cfg.COLORS[1], 1, 0.0, cos(fmod(_t * 2.5, 1.0) * PI) * -300.0,
-				false, false, false, 1.0, 1.3)
+				false, false, false, 1.0, 1.3, 0.0, false, Vector2.ZERO, 1, 1)
 		x += w
 
 
@@ -115,6 +118,7 @@ func _draw_lights() -> void:
 # ---------------------------------------------------------------- widgets
 
 func _build() -> void:
+	_quiet = 0.2
 	for c in _content.get_children():
 		c.free()
 	var center := CenterContainer.new()
@@ -155,8 +159,11 @@ func _button(box: Container, id: String, txt: String, cb: Callable, minw := 190.
 	b.name = id
 	b.text = txt
 	b.custom_minimum_size = Vector2(minw, 22)
+	b.focus_entered.connect(func() -> void:
+		if _quiet <= 0.0:
+			Sfx.play("tick", 1.0, -8.0))
 	b.pressed.connect(func() -> void:
-		Sfx.play("blip")
+		Sfx.play("back" if id in ["back", "leave", "cancel", "quit"] else "ok", 1.0, -6.0)
 		cb.call())
 	box.add_child(b)
 	return b

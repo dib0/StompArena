@@ -56,7 +56,10 @@ var prev_j := false
 var prev_a := false
 
 # looks only
-var squash := 0.0
+var squash := 0.0         # a spring: lands flat, wobbles back
+var squash_v := 0.0
+var spin := 0.0           # radians left of a flip
+var joy := 0.0            # seconds of delight left
 var landed := false
 var blink := 0.0
 var was_ground := false
@@ -106,11 +109,16 @@ func tick(dt: float) -> void:
 		walk += dt * 18.0
 	landed = ground and not was_ground and air_vy > 150.0
 	if landed:
-		squash = 1.0
+		squash_v += 5.0 + air_vy * 0.012
+	if was_ground and not ground and vy < -100.0:
+		squash_v -= 5.0        # stretches as it takes off
 	was_ground = ground
 	if not ground:
 		air_vy = vy
-	squash = maxf(0.0, squash - dt * 5.0)
+	squash_v += (-260.0 * squash - 13.0 * squash_v) * dt
+	squash = clampf(squash + squash_v * dt, -0.7, 1.2)
+	spin = maxf(0.0, spin - dt * 17.0)
+	joy = maxf(0.0, joy - dt)
 	blink -= dt
 	if blink < -0.12:
 		blink = randf_range(1.5, 4.5)
@@ -147,12 +155,15 @@ func step(dt: float, g) -> void:
 			jbuf = 0.0
 			cut_ok = true
 			if not ghost:
-				Sfx.play("jump", 1.0 + slot * 0.06, -6.0, x)
+				Sfx.play("jump", 1.0 + slot * 0.06, -8.0, x)
+				if randf() < 0.4:
+					Sfx.voice("hup", slot, x, -12.0)
 		elif feather and air_jumps > 0:
 			vy = -JUMP * 0.92
 			air_jumps -= 1
 			jbuf = 0.0
 			cut_ok = true
+			spin = TAU
 			if not ghost:
 				g.burst(x, y, Color.WHITE, 5)
 				Sfx.play("jump", 1.4, -6.0, x)

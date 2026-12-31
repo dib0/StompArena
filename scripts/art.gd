@@ -23,26 +23,29 @@ static func gradient(ci: CanvasItem, r: Rect2, top: Color, bottom: Color) -> voi
 
 
 ## Draws a puff with its feet at `pos`.
-## squash: 1 right after landing; blink: eyes closed; look: where the eyes point.
+## squash: springy, above 0 is flat and wide; blink: eyes closed; look: where
+## the eyes point; topper: what grows on its head (0 sprout, 1 tuft, 2 antenna,
+## 3 bow); mood: 0 calm, 1 delighted, 2 scared; rot: body turn in radians.
 static func puff(ci: CanvasItem, pos: Vector2, col: Color, facing := 1, walk := 0.0, vy := 0.0,
 		ground := true, hat := false, feather := false, alpha := 1.0, size := 1.0, squash := 0.0,
-		blink := false, look := Vector2.ZERO) -> void:
+		blink := false, look := Vector2.ZERO, topper := 0, mood := 0, rot := 0.0) -> void:
 	var c := Color(col, alpha)
 	var dark := Color(col.darkened(0.45), alpha)
 	var stretch := clampf(absf(vy) / 800.0, 0.0, 0.26) if not ground else 0.0
-	var sx := 1.0 - stretch * 0.6 + squash * 0.32
-	var sy := 1.0 + stretch - squash * 0.3
+	var sx := maxf(0.4, 1.0 - stretch * 0.6 + squash * 0.32)
+	var sy := maxf(0.2, 1.0 + stretch - squash * 0.3)
 	var sc := Vector2(sx, sy) * size
 
-	# feet
-	var swing := sin(walk) * 2.4 if ground else 1.6
+	# feet: they step on the ground and pedal in the air
+	var swing := sin(walk) * 2.4 if ground else sin(walk * 0.5 + vy * 0.01) * 1.8 + 1.0
 	var lift := absf(cos(walk)) * 1.2 if ground else 0.0
 	ci.draw_set_transform(pos, 0.0, Vector2(size, size))
-	ci.draw_circle(Vector2(-3.6 + swing, -1.7 - lift), 2.7, dark, true, -1.0, true)
-	ci.draw_circle(Vector2(3.6 - swing, -1.7 - (1.2 - lift if ground else 0.0)), 2.7, dark, true, -1.0, true)
+	if rot == 0.0:
+		ci.draw_circle(Vector2(-3.6 + swing, -1.7 - lift), 2.7, dark, true, -1.0, true)
+		ci.draw_circle(Vector2(3.6 - swing, -1.7 - (1.2 - lift if ground else 0.0)), 2.7, dark, true, -1.0, true)
 
 	# body, drawn around its middle so squashing keeps the feet on the floor
-	ci.draw_set_transform(pos + Vector2(0, -8.6 * sy * size), 0.0, sc)
+	ci.draw_set_transform(pos + Vector2(0, -8.6 * sy * size), rot, sc)
 	if feather:
 		var wing := Color(1, 1, 1, 0.9 * alpha)
 		var fx := -facing * 6.5
@@ -51,34 +54,66 @@ static func puff(ci: CanvasItem, pos: Vector2, col: Color, facing := 1, walk := 
 			Vector2(fx - facing * 5.5, -1 + flap * 0.5), Vector2(fx - facing * 4.0, 2)]), wing)
 	ci.draw_circle(Vector2.ZERO, 7.7, dark, true, -1.0, true)
 	ci.draw_circle(Vector2(-0.3, -0.5), 7.0, c, true, -1.0, true)
+	ci.draw_circle(Vector2(0.6, 2.6), 4.6, Color(col.darkened(0.12), 0.5 * alpha), true, -1.0, true)
 	ci.draw_circle(Vector2(-1.6, -2.2), 4.6, Color(col.lightened(0.28), 0.55 * alpha), true, -1.0, true)
 	ci.draw_circle(Vector2(-3.2, -4.3), 1.3, Color(1, 1, 1, 0.75 * alpha), true, -1.0, true)
 
-	# sprout that sways
-	var sway := sin(walk * 0.5) * 1.2 - facing * 1.5 + clampf(vy / 200.0, -1.5, 1.5) * 0.0
-	var tip := Vector2(sway, -11.5 - clampf(vy / 300.0, -1.0, 1.5))
-	ci.draw_line(Vector2(0, -7), tip, dark, 1.3, true)
-	var leaf := Color(col.lightened(0.6), alpha)
-	ci.draw_colored_polygon(PackedVector2Array([tip, tip + Vector2(-5.0, -2.6), tip + Vector2(-3.4, 1.4)]), leaf)
-	ci.draw_colored_polygon(PackedVector2Array([tip, tip + Vector2(4.4, -3.0), tip + Vector2(3.4, 0.8)]),
-		Color(col.lightened(0.4), alpha))
+	# what grows on top
+	var sway := sin(walk * 0.5) * 1.2 - facing * 1.5
+	var bob := clampf(vy / 300.0, -1.0, 1.5)
+	var light := Color(col.lightened(0.6), alpha)
+	match topper:
+		1:      # a tuft of three licks
+			for i in 3:
+				var bx := -3.2 + i * 3.2
+				var tall := 6.5 if i == 1 else 4.5
+				ci.draw_colored_polygon(PackedVector2Array([Vector2(bx - 1.8, -6.4), Vector2(bx + 1.8, -6.4),
+					Vector2(bx + sway * 0.6, -6.4 - tall - bob)]), Color("ffe08a", alpha) if i == 1 else light)
+		2:      # an antenna with a little star
+			var tip := Vector2(sway * 1.3, -13.0 - bob)
+			ci.draw_line(Vector2(0, -7), tip, dark, 1.2, true)
+			ci.draw_circle(tip, 2.1, Color("fff3c4", alpha), true, -1.0, true)
+			ci.draw_line(tip - Vector2(3.2, 0), tip + Vector2(3.2, 0), Color(1, 1, 1, 0.8 * alpha), 0.8, true)
+			ci.draw_line(tip - Vector2(0, 3.2), tip + Vector2(0, 3.2), Color(1, 1, 1, 0.8 * alpha), 0.8, true)
+		3:      # a bow
+			var k := Vector2(sway * 0.3, -7.6)
+			ci.draw_colored_polygon(PackedVector2Array([k, k + Vector2(-5.5, -3.4 - bob), k + Vector2(-5.0, 2.2)]), light)
+			ci.draw_colored_polygon(PackedVector2Array([k, k + Vector2(5.5, -3.4 - bob), k + Vector2(5.0, 2.2)]), light)
+			ci.draw_circle(k, 1.5, Color(col.lightened(0.3), alpha), true, -1.0, true)
+		_:      # a sprout with two leaves
+			var tip := Vector2(sway, -11.5 - bob)
+			ci.draw_line(Vector2(0, -7), tip, dark, 1.3, true)
+			ci.draw_colored_polygon(PackedVector2Array([tip, tip + Vector2(-5.0, -2.6), tip + Vector2(-3.4, 1.4)]), light)
+			ci.draw_colored_polygon(PackedVector2Array([tip, tip + Vector2(4.4, -3.0), tip + Vector2(3.4, 0.8)]),
+				Color(col.lightened(0.4), alpha))
 
 	# face
 	var ex := facing * 2.1
+	var ink := Color(INK, alpha)
 	var pupil := Vector2(facing, 0.3) + look.limit_length(1.0) * 0.9
 	for side in [-1.0, 1.0]:
 		var e := Vector2(ex + side * 3.0, -1.4)
-		if blink:
-			ci.draw_line(e + Vector2(-2.2, 0.4), e + Vector2(2.2, 0.4), Color(INK, alpha), 1.2, true)
+		if mood == 1 and not blink:        # eyes squeezed shut with joy
+			ci.draw_arc(e + Vector2(0, 1.0), 2.2, PI + 0.35, TAU - 0.35, 8, ink, 1.3, true)
+		elif blink:
+			ci.draw_line(e + Vector2(-2.2, 0.4), e + Vector2(2.2, 0.4), ink, 1.2, true)
 		else:
-			ci.draw_circle(e, 2.7, Color(1, 1, 1, alpha), true, -1.0, true)
-			ci.draw_circle(e + pupil, 1.45, Color(INK, alpha), true, -1.0, true)
-			ci.draw_circle(e + pupil + Vector2(-0.5, -0.6), 0.5, Color(1, 1, 1, alpha), true, -1.0, true)
-		ci.draw_circle(Vector2(ex + side * 5.2, 2.2), 1.3, Color(1.0, 0.45, 0.6, 0.35 * alpha), true, -1.0, true)
-	if not ground and vy > 120.0:
-		ci.draw_circle(Vector2(ex + facing * 0.6, 3.2), 1.2, Color(INK, alpha), true, -1.0, true)
+			var wide := 3.2 if mood == 2 else 2.7
+			ci.draw_circle(e, wide, Color(1, 1, 1, alpha), true, -1.0, true)
+			ci.draw_circle(e + pupil * (0.6 if mood == 2 else 1.0), 0.9 if mood == 2 else 1.45, ink, true, -1.0, true)
+			if mood != 2:
+				ci.draw_circle(e + pupil + Vector2(-0.5, -0.6), 0.5, Color(1, 1, 1, alpha), true, -1.0, true)
+		ci.draw_circle(Vector2(ex + side * 5.2, 2.2), 1.3, Color(1.0, 0.45, 0.6, (0.6 if mood == 1 else 0.35) * alpha),
+			true, -1.0, true)
+	var mouth := Vector2(ex + facing * 0.6, 2.4)
+	if mood == 1:           # a wide open grin
+		ci.draw_colored_polygon(PackedVector2Array([mouth + Vector2(-2.6, 0), mouth + Vector2(2.6, 0),
+			mouth + Vector2(1.6, 2.4), mouth + Vector2(-1.6, 2.4)]), ink)
+		ci.draw_line(mouth + Vector2(-1.2, 2.0), mouth + Vector2(1.2, 2.0), Color(1.0, 0.5, 0.6, alpha), 1.0)
+	elif mood == 2 or (not ground and vy > 120.0):
+		ci.draw_circle(mouth + Vector2(0, 0.8), 1.4 if mood == 2 else 1.2, ink, true, -1.0, true)
 	else:
-		ci.draw_arc(Vector2(ex + facing * 0.6, 2.2), 1.6, 0.35, PI - 0.35, 8, Color(INK, alpha), 0.9, true)
+		ci.draw_arc(mouth + Vector2(0, -0.2), 1.6, 0.35, PI - 0.35, 8, ink, 0.9, true)
 
 	if hat:
 		var steel := Color(0.86, 0.9, 0.96, alpha)
@@ -89,6 +124,25 @@ static func puff(ci: CanvasItem, pos: Vector2, col: Color, facing := 1, walk := 
 			ci.draw_colored_polygon(PackedVector2Array([Vector2(bx - 2, -7.8), Vector2(bx + 2, -7.8),
 				Vector2(bx, -12.8)]), steel)
 		ci.draw_line(Vector2(-6.2, -4.8), Vector2(6.2, -4.8), Color(0.55, 0.6, 0.72, alpha), 1.0)
+	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## A comic-book impact: a spiky burst with a word on it.
+static func wham(ci: CanvasItem, pos: Vector2, word: String, col: Color, angle: float, grow: float, alpha: float) -> void:
+	ci.draw_set_transform(pos, angle, Vector2(grow, grow))
+	var pts := PackedVector2Array()
+	for i in 20:
+		var a := i * TAU / 20.0
+		pts.append(Vector2(cos(a) * 1.5, sin(a)) * (17.0 if i % 2 == 0 else 11.0))
+	ci.draw_colored_polygon(pts, Color(INK, 0.85 * alpha))
+	var inner := PackedVector2Array()
+	for v in pts:
+		inner.append(v * 0.86)
+	ci.draw_colored_polygon(inner, Color(col.lerp(Color.WHITE, 0.25), alpha))
+	var size := 11
+	var w := font().get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	ci.draw_string_outline(font(), Vector2(-w * 0.5, 4.0), word, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 4, Color(INK, alpha))
+	ci.draw_string(font(), Vector2(-w * 0.5, 4.0), word, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(1, 1, 1, alpha))
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 

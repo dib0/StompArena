@@ -175,7 +175,7 @@ def write_fx(name, x, level=0.8):
     print("%-8s %5.2f s" % (name, x.shape[0] / SR))
 
 
-def write_music(name, x):
+def write_music(name, x, quality="5"):
     os.makedirs(OUT, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         wav = os.path.join(tmp, "a.wav")
@@ -185,7 +185,7 @@ def write_music(name, x):
             w.setframerate(SR)
             w.writeframes(pcm16(x))
         ogg = os.path.join(tmp, "a.ogg")
-        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", wav, "-c:a", "libvorbis", "-q:a", "5", ogg],
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", wav, "-c:a", "libvorbis", "-q:a", quality, ogg],
                        check=True)
         with open(ogg, "rb") as src, open(os.path.join(OUT, name + ".mus"), "wb") as dst:
             dst.write(src.read())
@@ -298,6 +298,61 @@ def effects():
     # land: soft feet on the floor
     d = 0.09
     write_fx("land", np.sin(sweep(d, 130, 70)) * decay(d, 35) + filt(noise(d), lo=900, hi=200) * decay(d, 60) * 0.6, 0.35)
+
+
+# ---------------------------------------------------------------- voices
+
+# Vowels as three resonances (Hz), pitched up for small creatures.
+VOWELS = {"a": (980, 1600, 3300), "i": (350, 3100, 3800), "u": (400, 920, 3000),
+          "o": (580, 1040, 3100), "e": (550, 2500, 3300)}
+
+
+def vowel(x, name):
+    """Shapes a buzzy source into a vowel by boosting its resonances."""
+    X = np.fft.rfft(x)
+    f = np.fft.rfftfreq(x.size, 1 / SR)
+    g = np.zeros_like(f)
+    for centre, width, amp in zip(VOWELS[name], (130, 180, 260), (1.0, 0.6, 0.3)):
+        g += amp * np.exp(-((f - centre) / width) ** 2)
+    return np.fft.irfft(X * (g + 0.02), n=x.size)
+
+
+def voice(dur, f0, f1, v0, v1, vib=0.03, curve=1.0):
+    """A little creature voice gliding from one pitch and vowel to another."""
+    t = tt(dur)
+    ph = sweep(dur, f0, f1, curve) + vib * 12 * np.sin(2 * np.pi * 7 * t)
+    src = saw(ph) + 0.3 * square(ph, 0.3) + noise(dur) * 0.05
+    k = t / dur
+    return (vowel(src, v0) * (1 - k) + vowel(src, v1) * k) * adsr(dur, 0.012, dur * 0.35)
+
+
+def voices():
+    write_fx("hup", voice(0.11, 400, 560, "u", "a"), 0.45)
+    write_fx("yay", voice(0.3, 430, 700, "a", "i", 0.04, 0.6), 0.6)
+    write_fx("waa", reverb(stereo(voice(0.6, 660, 250, "a", "o", 0.07, 0.7)), 0.7, 0.2)[: int(0.9 * SR)], 0.6)
+    write_fx("ooh", voice(0.3, 380, 500, "o", "u", 0.03), 0.5)
+
+    # a small crowd going wild
+    buf = np.zeros((int(2.0 * SR), 2))
+    for i in range(18):
+        d = rng.uniform(0.45, 0.9)
+        f = rng.uniform(260, 620)
+        v = voice(d, f, f * rng.uniform(1.1, 1.6), "a", rng.choice(["a", "e", "i"]), 0.05, 0.6)
+        put(buf, rng.uniform(0.0, 0.7), stereo(v, rng.uniform(-0.9, 0.9)), 0.25, False)
+    swell = vowel(noise(1.8), "a") * np.sin(np.pi * tt(1.8) / 1.8) ** 0.7
+    put(buf, 0.0, stereo(swell), 0.5, False)
+    write_fx("cheer", reverb(buf, 1.4, 0.3)[: int(2.4 * SR)], 0.55)
+
+    # menu: moving, choosing, going back
+    write_fx("tick", bell(0.05, 1900, 2.0, 0.6, 60), 0.18)
+    buf = np.zeros((int(0.5 * SR), 2))
+    put(buf, 0.0, stereo(bell(0.2, hz(note("A5")), 2.0, 1.0, 14), -0.2), 0.5, False)
+    put(buf, 0.07, stereo(bell(0.3, hz(note("E6")), 2.0, 1.0, 10), 0.2), 0.5, False)
+    write_fx("ok", reverb(buf, 0.6, 0.2)[: int(0.6 * SR)], 0.4)
+    buf = np.zeros((int(0.4 * SR), 2))
+    put(buf, 0.0, stereo(bell(0.15, hz(note("E6")), 2.0, 0.8, 16), 0.2), 0.5, False)
+    put(buf, 0.06, stereo(bell(0.25, hz(note("A5")), 2.0, 0.8, 12), -0.2), 0.5, False)
+    write_fx("back", reverb(buf, 0.6, 0.2)[: int(0.5 * SR)], 0.32)
 
 
 # ---------------------------------------------------------------- music
@@ -413,6 +468,9 @@ def battle(name):
     pad = np.zeros((total, 2))
     arp = np.zeros((total, 2))
     mel = np.zeros((total, 2))
+    # a second recording that plays in step with the first; the game fades
+    # it in when a match is about to be decided
+    hype = np.zeros((total, 2))
 
     crash = filt(rng.normal(0, 1, (int(1.6 * SR), 2)), hi=3500) * decay(1.6, 3.5)[:, None] * 0.25
     rise = filt(noise(2 * beat), lo=9000, hi=1200) * np.linspace(0, 1, int(2 * beat * SR)) ** 2.5 * 0.3
@@ -476,6 +534,20 @@ def battle(name):
             n = up[st % len(up)] + 24 + (12 if (st % 8 == 7) else 0)
             put(arp, t0 + st * 4 * beat / steps, stereo(pluck(beat * 0.5, hz(n)), np.sin(st * 1.7) * 0.6),
                 0.2 if full else 0.14)
+        # the extra layer: busy hats, toms, a high sparkle and the tune in bells
+        for s16 in range(16):
+            put(hype, t0 + s16 * beat / 4, stereo(hat(), 0.5 if s16 % 2 else -0.5), 0.3 if s16 % 4 == 2 else 0.16)
+            n = up[(s16 * 5) % len(up)] + 36
+            put(hype, t0 + s16 * beat / 4, stereo(pluck(beat * 0.3, hz(n), 12.0), np.cos(s16 * 2.3) * 0.7), 0.1)
+        put(hype, t0 + 3.5 * beat, kick(0.8), 0.6)
+        if bar % 2 == 1:
+            for i, tf in enumerate((210, 160, 120)):
+                d = 0.22
+                put(hype, t0 + (3 + i / 4) * beat, stereo(np.sin(sweep(d, tf, tf * 0.55)) * decay(d, 12), -0.5 + i * 0.5), 0.5)
+        for s8 in range(8):
+            if lead[bar % 8][s8]:
+                put(hype, t0 + s8 * beat / 2, stereo(bell(0.5, hz(lead[bar % 8][s8] + 12), 2.0, 1.4, 7), np.sin(s8) * 0.5), 0.14)
+
         # the tune: hinted at in the first half, out in front in the second
         row = lead[bar % 8]
         for s8 in range(8):
@@ -496,7 +568,8 @@ def battle(name):
         layer += echo
 
     wet = fold(reverb(pad * 0.6 + arp + mel + drums * 0.15, 1.8, 0.22), total)
-    return master(wet + drums * 0.85 + bass + pad * 0.4)
+    extra = fold(reverb(hype, 1.2, 0.18), total)
+    return master(wet + drums * 0.85 + bass + pad * 0.4), master(extra, 0.5)
 
 
 def menu():
@@ -553,6 +626,9 @@ if __name__ == "__main__":
     for old in os.listdir(OUT) if os.path.isdir(OUT) else []:
         os.remove(os.path.join(OUT, old))
     effects()
+    voices()
     for name in TRACKS:
-        write_music(name, battle(name))
+        base, extra = battle(name)
+        write_music(name, base)
+        write_music(name + "_hype", extra, "3")
     write_music("menu", menu())

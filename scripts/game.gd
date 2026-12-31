@@ -304,6 +304,8 @@ func sim(dt: float) -> void:
 		p.tick(dt)
 		if not p.alive:
 			continue
+		if p.ground and absf(p.vx) > 105.0 and tick_n % 7 == p.slot:
+			dust(p.x - signf(p.vx) * 5.0, p.y, 1)
 		if p.landed:
 			dust(p.x, p.y, 5)
 			Sfx.play("land", 1.0, -9.0, p.x)
@@ -852,7 +854,11 @@ func apply(e: Array) -> void:
 			_punch = 1.0
 			if not online:
 				_freeze = 3
-			_part(6, p.x, p.y, 0.0, -38.0, 0.0, 1.3, p.color, p.facing)
+			_part(6, p.x, p.y, 0.0, -38.0, 0.0, 1.3, p.color, [p.facing, p.slot])
+			if int(e[3]) == BY_STOMP:      # flattened for a moment
+				_part(9, p.x, p.y, 0.0, 0.0, 0.0, 0.3, p.color, [p.facing, p.slot])
+			Sfx.voice("waa", p.slot, p.x)
+			Sfx.duck()
 			for i in 8:
 				var a := i * TAU / 8.0 + 0.3
 				_part(7, p.x, p.y - 8.0, cos(a) * 260.0, sin(a) * 260.0, 0.0, 0.16, Color.WHITE)
@@ -862,8 +868,12 @@ func apply(e: Array) -> void:
 			_streak[p.slot] = 0
 			var by: Puff = _player(e[2])
 			if by != null:
+				by.joy = 1.3
+				Sfx.voice("yay", by.slot, by.x, -5.0)
+				_part(8, p.x, p.y - 26.0, 0.0, -14.0, 0.0, 0.75, by.color,
+					[["BONK!", "SPLAT!", "POW!", "BOP!", "SQUISH!", "WHAM!"][kills % 6], randf_range(-0.3, 0.3)])
 				if mode != 2:
-					popup(p.x, p.y - 22.0, "+1", by.color.lightened(0.3))
+					popup(p.x, p.y - 46.0, "+1", by.color.lightened(0.3))
 				var why := int(e[3])
 				if why != BY_STOMP:
 					popup(p.x, p.y - 36.0, ["", "", "SEED SHOT", "BLOCK BUMP", "THORN CAP"][clampi(why, 0, 4)],
@@ -875,6 +885,7 @@ func apply(e: Array) -> void:
 					_call_t = 1.6
 					_call_col = by.color
 					Sfx.play("streak", 0.9 + run * 0.08, -3.0)
+					Sfx.play("cheer", 1.0, -6.0)
 				elif kills == 1:
 					_call = "FIRST STOMP"
 					_call_t = 1.4
@@ -937,6 +948,8 @@ func apply(e: Array) -> void:
 				ZOOM:
 					p.zoom = 10.0
 			var kind := int(items[id].k)
+			p.joy = 0.9
+			Sfx.voice("ooh", p.slot, p.x)
 			popup(p.x, p.y - 24.0, POWER_NAMES[kind], Art.POWER_COLORS[kind])
 			ring(p.x, p.y - 8.0, Art.POWER_COLORS[kind], 30.0)
 			items.erase(id)
@@ -990,6 +1003,9 @@ func apply(e: Array) -> void:
 			Sfx.tension(false)
 			Sfx.muffle(true)
 			Sfx.play("win")
+			Sfx.play("cheer", 1.0, -3.0)
+			if winner >= 0 and players[winner] != null:
+				players[winner].joy = 30.0
 			_punch = 1.0
 			shake(6.0)
 			for i in 90:
@@ -1175,19 +1191,23 @@ func _draw_fx(n: Node2D) -> void:
 		# eyes follow the nearest other puff
 		var look := Vector2.ZERO
 		var best := 1e9
+		var mood := 1 if p.joy > 0.0 else 0
 		for o: Puff in active():
 			if o != p and o.alive:
 				var dv := Vector2(wd(o.x - p.x), hd(o.y - p.y))
 				if dv.length() < best:
 					best = dv.length()
 					look = dv.normalized()
+				# someone is coming down on its head
+				if mood == 0 and dv.y < -10.0 and dv.y > -70.0 and absf(dv.x) < 20.0 and o.vy > 0.0 and p.invuln <= 0.0:
+					mood = 2
 		_wrapped(p.x, p.y, func(at: Vector2) -> void:
 			if p.ground:
 				n.draw_set_transform(at, 0.0, Vector2(1.0, 0.3))
 				n.draw_circle(Vector2.ZERO, 8.0, Color(0, 0, 0.05, 0.3), true, -1.0, true)
 				n.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 			Art.puff(n, at, p.color, p.facing, p.walk, p.vy, p.ground, p.hat, p.feather, a, 1.0, p.squash,
-				p.blink < 0.0, look)
+				p.blink < 0.0, look, p.slot, mood, p.facing * (TAU - p.spin) if p.spin > 0.0 else 0.0)
 			for i in p.ammo:
 				n.draw_circle(at + Vector2(-8 + i * 4, -26), 1.5, Color("ffd166"), true, -1.0, true)
 			if p.slot == leader:
@@ -1200,8 +1220,15 @@ func _draw_fx(n: Node2D) -> void:
 	for q: Dictionary in parts:
 		if int(q.k) == 6:      # what is left of a stomped puff drifts up and away
 			var f: float = clampf(q.t / q.t0, 0.0, 1.0)
-			Art.puff(n, Vector2(q.x + sin(q.t * 7.0) * 3.0, q.y), q.c.lerp(Color.WHITE, 0.6), int(q.e), 0.0, -200.0,
-				false, false, false, f * 0.55, 1.0, 0.0, true)
+			Art.puff(n, Vector2(q.x + sin(q.t * 7.0) * 3.0, q.y), q.c.lerp(Color.WHITE, 0.6), int(q.e[0]), 0.0, -200.0,
+				false, false, false, f * 0.55, 1.0, 0.0, true, Vector2.ZERO, int(q.e[1]))
+		if int(q.k) == 9:
+			Art.puff(n, Vector2(q.x, q.y), q.c, int(q.e[0]), 0.0, 0.0, true, false, false,
+				clampf(q.t / q.t0 * 2.0, 0.0, 1.0), 1.0, 2.6, false, Vector2.ZERO, int(q.e[1]), 2)
+		if int(q.k) == 8:
+			var f8: float = clampf(q.t / q.t0, 0.0, 1.0)
+			var grow := 1.0 + 0.5 * sin(clampf((1.0 - f8) * 5.0, 0.0, 1.0) * PI) if f8 > 0.8 else 1.0
+			Art.wham(n, Vector2(q.x, q.y), q.e[0], q.c, q.e[1], grow * smoothstep(1.0, 0.85, f8), smoothstep(0.0, 0.3, f8))
 		if int(q.k) == 4:
 			var f: float = clampf(q.t / q.t0, 0.0, 1.0)
 			var grow := 1.0 + 0.5 * smoothstep(0.75, 1.0, f)
@@ -1242,6 +1269,9 @@ func _draw_lights(n: Node2D) -> void:
 			var mid := Vector2(tx * T + 10.0, ty * T + 10.0)
 			if c == Arenas.CRATE:
 				Fx.light(n, mid, 22.0, Color(0.18, 0.95, 0.88, 0.22 + 0.1 * sin(clock * 3.0 + tx)))
+				var sh := fmod(clock * 0.9 + tx * 0.37, 3.0) * 30.0       # a glint slides across
+				if sh > 7.0 and sh < 19.0:
+					n.draw_line(Vector2(tx * T + sh, ty * T + 2.0), Vector2(tx * T + sh - 6.0, ty * T + 18.0), Color(1, 1, 1, 0.45), 2.5, true)
 			elif c == Arenas.BOUNCE:
 				Fx.light(n, mid + Vector2(0, -8), 20.0, Color(1.0, 0.25, 0.52, 0.3))
 			elif c == Arenas.THORN:
@@ -1336,7 +1366,7 @@ func _draw_hud(n: Node2D) -> void:
 		_panel_box.border_color = p.color.lerp(Color.WHITE, pop * 0.7) if not out else Color("3a4270")
 		n.draw_style_box(_panel_box, r.grow(pop * 1.5))
 		Art.puff(n, r.position + Vector2(15, 17), p.color, 1, 0.0, 0.0, true, p.hat, p.feather,
-			0.35 if out else 1.0, 0.8, pop * 0.6, not p.alive)
+			0.35 if out else 1.0, 0.8, pop * 0.6, not p.alive, Vector2.ZERO, p.slot, 1 if p.joy > 0.0 else 0)
 		Art.text(n, r.position + Vector2(28, 14), p.label, 10, Color(1, 1, 1, 0.45 if out else 1.0))
 		if mode == 0:
 			var left: int = maxi(0, lives[p.slot])
