@@ -15,8 +15,9 @@ Nothing was taken from another game, which is what makes the MIT license possibl
 Open the folder in Godot 4.6 and press F5, or use the web build (see below).
 
 - Land on another puff's head to stomp it.
-- Hit a ribbon crate from below for a power-up: seeds to throw, a feather for
-  an extra jump, a thorn cap that turns a stomp around, or zoom for speed.
+- Hit a ribbon crate from below and a power-up hops out and drops to the floor:
+  seeds to throw, a feather for an extra jump, a thorn cap that turns a stomp
+  around, or zoom for speed.
 - Hitting a block from below knocks out whoever stands on it.
 - Down + jump drops through thin platforms. Thorns knock you out.
 
@@ -30,7 +31,12 @@ Open the folder in Godot 4.6 and press F5, or use the web build (see below).
 Esc pauses. Touch screens get on-screen buttons.
 
 Modes: Last Puff Standing (lives), Stomp Race, Gem Grab and Time Attack.
-Empty seats can be filled with computer players.
+Empty seats can be filled with computer players, set to Easy, Normal or Hard:
+
+- Easy: dawdles, hesitates, forgets the way and never sees you coming.
+- Normal: finds its way around the arena and dodges some of the time.
+- Hard: plans routes, leads its jumps, goes for power-ups, knocks blocks out
+  from under you and stays away from thorn caps.
 
 ## Play online
 
@@ -83,7 +89,9 @@ The export has threads turned off, so any static web server can host it.
 - `scripts/fx.gd`: the animated sky shader, the additive light layer and the
   full-screen finish (lens fringe, vignette, impact punch).
 - `scripts/puff.gd`: one player and its movement.
-- `scripts/bot.gd`: computer players.
+- `scripts/bot.gd`: computer players and what the difficulty levels change.
+- `scripts/nav.gd`: their route finding. Links between places are found by
+  trying jumps and drops with the real movement code.
 - `scripts/game.gd`: a match: rules, events, drawing.
 - `scripts/ui.gd`, `scripts/main.gd`: menus and screen switching.
 - `scripts/sfx.gd`, `tools/make_audio.py`: sound. The tool needs numpy and
@@ -96,7 +104,9 @@ The export has threads turned off, so any static web server can host it.
     godot --headless --path . -- --selftest
 
 plays computer-only matches in every arena and mode and fails when one does
-not finish. `-- --demo` starts a computer-only match to look at.
+not finish. `-- --skilltest` plays the difficulty levels against each other
+and prints the stomps of each side; a harder level should win.
+`-- --demo` starts a computer-only match to look at (`--arena=N` picks one).
 
 Online play can be tested without people. With the room server running:
 
