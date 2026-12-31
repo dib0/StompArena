@@ -166,7 +166,10 @@ func _match_settings(box: Container, id: String, on := true) -> void:
 	var m: Dictionary = Cfg.MODES[Cfg.mode]
 	_selector(box, id + "g", "Goal", "%d %s" % [m.goals[Cfg.goal], m.unit], func(d: int) -> void:
 		Cfg.goal = posmod(Cfg.goal + d, 3), on)
+	_selector(box, id + "d", "Bots", Cfg.DIFFICULTIES[Cfg.difficulty], func(d: int) -> void:
+		Cfg.difficulty = posmod(Cfg.difficulty + d, 3), on)
 	_label(box, m.help, 9, Color("9aa6d6"))
+	_label(box, Cfg.DIFFICULTY_HELP[Cfg.difficulty], 9, Color("9aa6d6"))
 
 
 func _preview(box: Container) -> void:
@@ -448,7 +451,8 @@ func _on_peers_changed() -> void:
 
 func send_lobby() -> void:
 	if Net.is_host():
-		Net.send_all({"k": "lobby", "slots": room_slots, "arena": Cfg.arena, "mode": Cfg.mode, "goal": Cfg.goal})
+		Net.send_all({"k": "lobby", "slots": room_slots, "arena": Cfg.arena, "mode": Cfg.mode, "goal": Cfg.goal,
+			"skill": Cfg.difficulty})
 
 
 ## Guest: the host told us what the room looks like.
@@ -466,6 +470,7 @@ func on_lobby(d: Dictionary) -> void:
 	Cfg.arena = clampi(int(d.get("arena", 0)), 0, Arenas.LIST.size() - 1)
 	Cfg.mode = clampi(int(d.get("mode", 0)), 0, Cfg.MODES.size() - 1)
 	Cfg.goal = clampi(int(d.get("goal", 1)), 0, 2)
+	Cfg.difficulty = clampi(int(d.get("skill", 1)), 0, 2)
 	if screen != "lobby":
 		show_screen("lobby")
 	else:

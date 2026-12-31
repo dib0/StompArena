@@ -26,6 +26,8 @@ func _ready() -> void:
 		ui.show_screen("online")
 	if "--selftest" in OS.get_cmdline_user_args():
 		_selftest()
+	elif "--skilltest" in OS.get_cmdline_user_args():
+		_skilltest()
 	elif "--demo" in OS.get_cmdline_user_args() or _url_param("demo") != "":
 		_demo()
 	for a in OS.get_cmdline_user_args():
@@ -139,15 +141,16 @@ func _selftest() -> void:
 				slots.append({"kind": Cfg.BOT, "dev": 0, "name": Cfg.COLOR_NAMES[i], "peer": 0})
 			var goals := [3, 5, 6, 30]
 			var g: Node2D = GameScript.new()
-			g.cfg = {"arena": a, "mode": m, "goal": goals[m], "slots": slots}
+			g.cfg = {"arena": a, "mode": m, "goal": goals[m], "skill": (a + m) % 3, "slots": slots}
 			g.set_physics_process(false)
 			add_child(g)
 			var steps := 0
 			while not g.over and steps < 60 * 600:
 				g.sim(1.0 / 60.0)
 				steps += 1
-			print("%-16s %-18s %s after %5.1f s  winner=%d scores=%s lives=%s" % [Arenas.LIST[a].name,
-				Cfg.MODES[m].name, "ended" if g.over else "DID NOT END", steps / 60.0, g.winner, g.scores, g.lives])
+			print("%-16s %-18s %-6s %s after %5.1f s  winner=%d scores=%s lives=%s links=%d" % [Arenas.LIST[a].name,
+				Cfg.MODES[m].name, Cfg.DIFFICULTIES[g.skill], "ended" if g.over else "DID NOT END", steps / 60.0,
+				g.winner, g.scores, g.lives, g.nav.edges.reduce(func(acc, e): return acc + e.size(), 0)])
 			if not g.over:
 				fails += 1
 			g.free()
@@ -200,3 +203,27 @@ func _nettest(what: String) -> void:
 			print("NETTEST TIMEOUT")
 			get_tree().quit(1)
 			return
+
+
+## Headless check of the difficulty levels: in every arena two bots of one
+## skill play two bots of another for two minutes; prints the stomps of each side.
+func _skilltest() -> void:
+	for pair in [[2, 0], [2, 1], [1, 0]]:
+		var total := [0, 0]
+		for a in Arenas.LIST.size():
+			var slots := []
+			for i in 4:
+				slots.append({"kind": Cfg.BOT, "dev": 0, "name": Cfg.COLOR_NAMES[i], "peer": 0})
+			var g: Node2D = GameScript.new()
+			g.cfg = {"arena": a, "mode": 3, "goal": 120, "skill": 1, "slots": slots}
+			g.set_physics_process(false)
+			add_child(g)
+			for i in 4:
+				g.players[i].brain["skill"] = pair[(i + a) % 2]
+			while not g.over:
+				g.sim(1.0 / 60.0)
+			for i in 4:
+				total[(i + a) % 2] += g.scores[i]
+			g.free()
+		print("SKILL %s %d  vs  %s %d" % [Cfg.DIFFICULTIES[pair[0]], total[0], Cfg.DIFFICULTIES[pair[1]], total[1]])
+	get_tree().quit()

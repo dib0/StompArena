@@ -42,6 +42,14 @@ var slots: Array = [
 var arena := 0
 var mode := 0
 var goal := 1
+## How clever the computer players are: 0 easy, 1 normal, 2 hard.
+var difficulty := 1
+const DIFFICULTIES := ["Easy", "Normal", "Hard"]
+const DIFFICULTY_HELP := [
+	"Computer players dawdle, hesitate and never see you coming.",
+	"Computer players find their way around and dodge some of the time.",
+	"Computer players plan routes, lead their jumps and bump you off blocks.",
+]
 var player_name := "Puff"
 var server_url := ""
 var sfx_on := true
@@ -63,6 +71,7 @@ func _ready() -> void:
 	arena = clampi(int(c.get_value("s", "arena", 0)), 0, Arenas.LIST.size() - 1)
 	mode = clampi(int(c.get_value("s", "mode", 0)), 0, MODES.size() - 1)
 	goal = clampi(int(c.get_value("s", "goal", 1)), 0, 2)
+	difficulty = clampi(int(c.get_value("s", "difficulty", 1)), 0, 2)
 
 
 func save() -> void:
@@ -76,6 +85,7 @@ func save() -> void:
 	c.set_value("s", "arena", arena)
 	c.set_value("s", "mode", mode)
 	c.set_value("s", "goal", goal)
+	c.set_value("s", "difficulty", difficulty)
 	c.save(SAVE)
 
 
@@ -94,7 +104,7 @@ func match_config(use_slots: Array) -> Dictionary:
 	var s := []
 	for sl in use_slots:
 		s.append({"kind": sl.kind, "dev": sl.dev, "name": sl.name, "peer": sl.peer})
-	return {"arena": arena, "mode": mode, "goal": int(MODES[mode].goals[goal]), "slots": s}
+	return {"arena": arena, "mode": mode, "goal": int(MODES[mode].goals[goal]), "skill": difficulty, "slots": s}
 
 
 ## Makes a match config that came from somewhere else safe to use.
@@ -106,6 +116,7 @@ func sanitize_match(d) -> Dictionary:
 		"arena": clampi(int(d.get("arena", 0)), 0, Arenas.LIST.size() - 1),
 		"mode": clampi(int(d.get("mode", 0)), 0, MODES.size() - 1),
 		"goal": clampi(int(d.get("goal", 5)), 1, 600),
+		"skill": clampi(int(d.get("skill", 1)), 0, 2),
 		"slots": [],
 	}
 	var active := 0
