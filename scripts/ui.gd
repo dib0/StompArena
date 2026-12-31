@@ -326,7 +326,10 @@ func _screen_setup(box: VBoxContainer) -> void:
 	for i in 4:
 		var sl: Dictionary = Cfg.slots[i]
 		if sl.kind == Cfg.HUMAN:
-			_label(rgt, "%s: %s" % [Cfg.COLOR_NAMES[i], Cfg.DEVICE_HELP[sl.dev]], 9, Cfg.COLORS[i])
+			var help: String = Cfg.DEVICE_HELP[sl.dev]
+			if OS.has_feature("mobile"):      # a phone: the first player gets the buttons on the screen
+				help = "buttons on the screen, or a gamepad"
+			_label(rgt, "%s: %s" % [Cfg.COLOR_NAMES[i], help], 9, Cfg.COLORS[i])
 
 	var warn := ""
 	if count < 2:

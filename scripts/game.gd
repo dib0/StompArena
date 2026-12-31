@@ -114,6 +114,7 @@ func _ready() -> void:
 	for i in 46:
 		_amb.append({"x": randf() * W, "y": randf() * H, "s": randf() * 100.0, "z": randf_range(0.4, 1.0)})
 	_panel_box = Art.glass()
+	_touch_seen = OS.has_feature("mobile")      # phones show the buttons from the start
 	if th.tuft:
 		for ty in range(1, Cfg.ROWS):
 			for tx in Cfg.COLS:
@@ -574,6 +575,12 @@ func _read_touch(p: Puff) -> void:
 			p.in_j = true
 		elif pos.x > 470.0:
 			p.in_a = true
+
+
+## The back button of a phone opens the match menu.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and not over and _overlay != null:
+		_toggle_pause()
 
 
 func _input(ev: InputEvent) -> void:

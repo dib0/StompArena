@@ -124,3 +124,14 @@ with computer-controlled puffs and print the result, which should be the same.
 ## License
 
 MIT, see `LICENSE`.
+
+## Android
+
+With the Android export templates, an Android SDK and a Java 17 path set in
+the Godot editor settings:
+
+    godot --headless --path . --export-debug Android build/android/StompArena.apk
+
+The app is landscape with on-screen buttons; the back button opens the match
+menu. For online play, fill in the address of a room server on the Online
+screen.
