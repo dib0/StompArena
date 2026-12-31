@@ -31,6 +31,43 @@ Esc pauses. Touch screens get on-screen buttons.
 Modes: Last Puff Standing (lives), Stomp Race, Gem Grab and Time Attack.
 Empty seats can be filled with computer players.
 
+## Play online
+
+One player creates a room and sends the others the invite link (web build) or
+the five-letter room code. Up to four people fit in a room; the host can seat
+computer players in the empty seats and picks arena, mode and goal.
+
+Online play needs the room server, a single Python file with no dependencies.
+It relays messages between the players of a room and can serve the web build
+too, so one process is the whole thing:
+
+    godot --headless --path . --export-release Web build/web/index.html
+    python3 server/relay.py --web build/web --port 8765
+
+Then open `http://localhost:8765`. The game looks for the room server at the
+address the page came from (`/ws`), so nothing has to be filled in. Hosted
+somewhere else? Put the address in the "Room server" field; the invite link
+carries it along.
+
+With Docker (after the export above):
+
+    docker build -t stompyard .
+    docker run -p 8765:8765 stompyard
+
+For real use put it behind a reverse proxy with TLS (browsers require `wss://`
+on an `https://` page) and start it with `--trust-proxy` and, if you like,
+`--origin https://your.site` to refuse connections from other pages.
+
+How it works: every player's own device moves their puff and reports where it
+is thirty times a second, so your own movement never waits for the network.
+The host's device keeps the rules: it decides stomps, pick-ups and scores and
+sends the outcome to everyone. If a guest drops out, a computer player takes
+over their puff. If the host leaves, the room closes.
+
+Limits worth knowing: there is no account system, a room code is all it takes
+to join, and the host's device is trusted with the rules. Good for playing
+with friends, not for ranked play.
+
 ## Build the web version
 
     godot --headless --path . --export-release Web build/web/index.html
@@ -47,6 +84,8 @@ The export has threads turned off, so any static web server can host it.
 - `scripts/game.gd`: a match: rules, events, drawing.
 - `scripts/ui.gd`, `scripts/main.gd`: menus and screen switching.
 - `scripts/sfx.gd`, `tools/make_audio.py`: sound.
+- `scripts/net.gd`: connection to the room server (autoload `Net`).
+- `server/relay.py`: the room server.
 
 ## Test
 
@@ -54,6 +93,14 @@ The export has threads turned off, so any static web server can host it.
 
 plays computer-only matches in every arena and mode and fails when one does
 not finish. `-- --demo` starts a computer-only match to look at.
+
+Online play can be tested without people. With the room server running:
+
+    godot --headless --path . -- --server=ws://127.0.0.1:8765/ws --nettest=host:2
+    godot --headless --path . -- --server=ws://127.0.0.1:8765/ws --nettest=CODE
+
+The first prints the room code, the second joins it. Both play a short match
+with computer-controlled puffs and print the result, which should be the same.
 
 ## License
 
