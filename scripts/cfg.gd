@@ -66,6 +66,8 @@ func _ready() -> void:
 
 
 func save() -> void:
+	if autoplay:
+		return   # test runs leave the player's settings alone
 	var c := ConfigFile.new()
 	c.set_value("s", "name", player_name)
 	c.set_value("s", "server", server_url)

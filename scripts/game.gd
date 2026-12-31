@@ -16,7 +16,8 @@ enum { SEEDS, FEATHER, CAP, ZOOM }
 const POWER_NAMES := ["Seeds", "Feather", "Thorn cap", "Zoom"]
 
 var cfg := {}
-var auth := true          # this side decides the rules
+var online := false
+var auth := true          # this side decides the rules (always true offline, the host online)
 var mode := 0
 var goal := 5
 var th := {}
@@ -106,8 +107,13 @@ func _ready() -> void:
 	Sfx.music("battle")
 
 
-func _is_local(_p: Puff) -> bool:
-	return true
+## Whether this side moves the player: your own puff, and the bots on the host.
+func _is_local(p: Puff) -> bool:
+	if not online:
+		return true
+	if p.kind == Cfg.BOT:
+		return auth
+	return p.peer == Net.my_id
 
 
 func _layer(cb: Callable) -> Node2D:
@@ -227,8 +233,86 @@ func sim(dt: float) -> void:
 	_net_tick()
 
 
+# ---------------------------------------------------------------- online
+#
+# Every side moves its own players and tells the others where they are,
+# 30 times a second. The host keeps the rules: it decides stomps, pick-ups
+# and scores from the positions it knows and sends the outcome as events.
+
+## How many values each event carries at least, to reject broken ones.
+const EVENT_SIZE := {"spawn": 4, "kill": 4, "hop": 3, "cap": 2, "crate": 5, "refill": 3, "break": 3,
+	"regen": 3, "take": 3, "gem": 4, "gemtake": 3, "proj": 6, "projx": 2, "sc": 4, "end": 2}
+
+
 func _net_tick() -> void:
-	pass
+	if not online or tick_n % 2 != 0:
+		return
+	var a := []
+	for p: Puff in active():
+		if p.local and p.alive:
+			a.append([p.slot, snappedf(p.x, 0.1), snappedf(p.y, 0.1), roundf(p.vx), roundf(p.vy),
+				(1 if p.facing > 0 else 0) | (2 if p.ground else 0)])
+	if not a.is_empty():
+		Net.send_all({"k": "p", "a": a})
+
+
+func _owner(p: Puff) -> int:
+	return Net.host_id if p.kind == Cfg.BOT else p.peer
+
+
+func on_net(from: int, d: Dictionary) -> void:
+	match str(d.get("k", "")):
+		"p":
+			var a = d.get("a")
+			if not (a is Array):
+				return
+			for s in a:
+				if not (s is Array) or s.size() < 6:
+					continue
+				var p: Puff = _player(s[0])
+				if p == null or p.local or from != _owner(p):
+					continue
+				p.rx = clampf(float(s[1]), 0.0, W)
+				p.ry = clampf(float(s[2]), 0.0, H)
+				p.vx = clampf(float(s[3]), -400.0, 400.0)
+				p.vy = clampf(float(s[4]), -800.0, 800.0)
+				var f := int(s[5])
+				p.facing = 1 if f & 1 else -1
+				p.ground = f & 2 != 0
+		"ev":
+			var e = d.get("e")
+			if auth or from != Net.host_id or not (e is Array) or e.is_empty():
+				return
+			var need: int = EVENT_SIZE.get(str(e[0]), 0)
+			if need == 0 or e.size() < need:
+				return
+			if str(e[0]) == "sc" and not (e[1] is Array and e[2] is Array and e[1].size() >= 4 and e[2].size() >= 4):
+				return
+			apply(e)
+		"rq":
+			var e = d.get("e")
+			if not auth or not (e is Array) or e.size() < 2:
+				return
+			# a guest may only ask things for its own puff
+			var at := 3 if str(e[0]) == "bump" else 1
+			if e.size() <= at:
+				return
+			var p: Puff = _player(e[at])
+			if p != null and p.kind == Cfg.HUMAN and p.peer == from:
+				_handle_request(e)
+
+
+## Someone left the room: the host's computer takes over their puff.
+func peer_left(id: int) -> void:
+	for p: Puff in active():
+		if p.kind == Cfg.HUMAN and p.peer == id:
+			p.kind = Cfg.BOT
+			p.bot = true
+			p.peer = 0
+			p.label += " (bot)"
+			p.local = _is_local(p)
+			p.rx = p.x
+			p.ry = p.y
 
 
 # ---------------------------------------------------------------- input
@@ -328,8 +412,8 @@ func request(e: Array) -> void:
 		_send_request(e)
 
 
-func _send_request(_e: Array) -> void:
-	pass
+func _send_request(e: Array) -> void:
+	Net.send_host({"k": "rq", "e": e})
 
 
 func _handle_request(e: Array) -> void:
@@ -561,8 +645,9 @@ func _ev(e: Array) -> void:
 	_send_event(e)
 
 
-func _send_event(_e: Array) -> void:
-	pass
+func _send_event(e: Array) -> void:
+	if online:
+		Net.send_all({"k": "ev", "e": e})
 
 
 ## Applies an event. Runs on every side, so it must not decide anything.
@@ -676,7 +761,7 @@ func _toggle_pause() -> void:
 
 
 func _pauses_game() -> bool:
-	return true
+	return not online
 
 
 func _resume() -> void:
@@ -732,7 +817,14 @@ func _show_results() -> void:
 
 
 func _results_buttons(box: VBoxContainer) -> void:
-	_button(box, "Continue", func() -> void: finished.emit()).grab_focus()
+	if online and not auth:
+		var l := Label.new()
+		l.text = "Waiting for the host..."
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(l)
+		_button(box, "Leave room", func() -> void: left.emit()).grab_focus()
+	else:
+		_button(box, "Back to the room" if online else "Continue", func() -> void: finished.emit()).grab_focus()
 
 
 func _rank(p: Puff) -> int:

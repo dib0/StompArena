@@ -13,6 +13,7 @@ config/icon="res://icon.svg"
 
 Cfg="*res://scripts/cfg.gd"
 Sfx="*res://scripts/sfx.gd"
+Net="*res://scripts/net.gd"
 
 [display]
 
